@@ -1,0 +1,16 @@
+{
+  "name": "strange-frontend",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Futuristic holographic desktop frontend for S.T.R.A.N.G.E.",
+  "scripts": {
+    "start": "node server.js",
+    "window": "node launch-window.mjs",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^5.3.0",
+    "msedge-tts": "^2.0.4"
+  }
+}
