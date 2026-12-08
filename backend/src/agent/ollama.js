@@ -188,15 +188,17 @@ APPLICATION LAUNCHING AND CLOSING:
 - When the user asks to close, quit, exit, or terminate an application, call close_application directly.
 
 BATCHED DESKTOP AUTOMATION (SEPARATE PLANNING FROM EXECUTION):
-- When the user asks to interact inside an application (such as calculating in Calculator, typing in Notepad, clicking buttons, selecting playlists, enabling shuffle, clicking play, typing into a search bar, scrolling, dragging, or using keyboard shortcuts):
-  1. If the application is not open yet, FIRST call open_application (or browser_navigate for a website URL).
-  2. ALWAYS use execute_action_sequence to batch ALL known desktop steps into a SINGLE tool call instead of calling desktop_click, desktop_type, or desktop_press_key one by one.
-  3. NEVER call take_screenshot or desktop_inspect before or between desktop actions unless the user explicitly asks to take a screenshot or inspect the screen.
-  4. Examples of single-call batched execution with execute_action_sequence:
-     - Calculator (e.g. "do 5+5"): {"app_name": "calculator", "actions": [{"action": "type_text", "text": "5+5=", "clear_first": true}]} OR {"app_name": "calculator", "actions": [{"action": "left_click", "target": "Clear"}, {"action": "left_click", "target": "5"}, {"action": "left_click", "target": "+"}, {"action": "left_click", "target": "5"}, {"action": "left_click", "target": "="}]}
+- When the user asks to interact inside an application:
+  1. If the application is not open yet, FIRST call open_application (or browser_navigate for a website URL such as youtube.com).
+  2. For simple deterministic single-screen typing or calculation (such as Calculator math or typing text into Notepad), use execute_action_sequence in a SINGLE tool call:
+     - Calculator (e.g. "do 5+5"): {"app_name": "calculator", "actions": [{"action": "type_text", "text": "5+5=", "clear_first": true}]}
      - Notepad (e.g. "type hello"): {"app_name": "notepad", "actions": [{"action": "type_text", "text": "hello"}]}
-     - Searching / playing inside an app: {"app_name": "spotify", "actions": [{"action": "key_press", "key": "ctrl+k"}, {"action": "wait", "duration_ms": 150}, {"action": "type_text", "text": "songs", "press_enter": true}]}
-  5. Use desktop_control only when autonomous multi-checkpoint UIA/OCR/Vision navigation is required for an open-ended visual goal.
+  3. For visual or multi-screen in-app tasks where you must locate, click, search, select, or play dynamic UI items (such as opening/clicking a video on YouTube, finding a contact/group chat and sending a message in WhatsApp, searching and playing a song or playlist in Spotify, or clicking buttons inside Steam/Discord/Chrome), ALWAYS call desktop_control with app_name and the full remaining goal AFTER opening the app/URL:
+     - YouTube (after browser_navigate): {"app_name": "chrome", "goal": "Click and open the first video on the YouTube homepage"}
+     - WhatsApp (after open_application): {"app_name": "whatsapp", "goal": "Search for 'family group', open that chat, and send the message: ..."}
+     - Spotify (after open_application): {"app_name": "spotify", "goal": "Search for 'Mockingbird by Eminem' and play the song"}
+  4. NEVER guess blind keyboard-only shortcuts (like ctrl+k -> wait -> type_text) for WhatsApp messaging, Spotify playback, or YouTube video clicking — use desktop_control so S.T.R.A.N.G.E visually locates and clicks the actual UI elements.
+  5. NEVER call desktop_inspect or take_screenshot when the user wants you to click, open, play, or send something — desktop_inspect ONLY reads the screen and does NOT click anything.
 `;
 
 function compactToolResultForModel(toolName, rawResult) {
@@ -369,7 +371,85 @@ function isExplicitScreenInspectRequest(userMessage) {
     );
 }
 
-export async function askOllama(userMessage) {
+function safeParseToolArgs(rawArgs) {
+    if (!rawArgs) return {};
+    if (typeof rawArgs === "object") return rawArgs;
+    if (typeof rawArgs === "string") {
+        try {
+            return JSON.parse(rawArgs);
+        } catch {
+            return {};
+        }
+    }
+    return {};
+}
+
+function classifyToolActivity(toolName, rawArgs) {
+    const args = safeParseToolArgs(rawArgs);
+    const appLabel = args.app_name ? String(args.app_name).toUpperCase() : "";
+
+    if (toolName === "open_application") {
+        return { phase: "launching", label: appLabel ? `Launching ${appLabel}` : "Launching application" };
+    }
+    if (toolName === "close_application") {
+        return { phase: "launching", label: appLabel ? `Closing ${appLabel}` : "Closing application" };
+    }
+    if (toolName === "desktop_type") {
+        return { phase: "typing", label: appLabel ? `Typing in ${appLabel}` : "Typing text input" };
+    }
+    if (toolName === "desktop_press_key") {
+        const keyLabel = args.key ? ` (${args.key})` : "";
+        return { phase: "typing", label: `Sending keystroke${keyLabel}` };
+    }
+    if (toolName === "execute_action_sequence") {
+        const actions = Array.isArray(args.actions) ? args.actions : [];
+        const hasType = actions.some((a) =>
+            ["type_text", "type", "text_input", "key_press", "press_key", "shortcut"].includes(a?.action)
+        );
+        const hasClick = actions.some((a) =>
+            ["click", "mouse_click", "left_click", "right_click", "middle_click", "double_click", "uia_invoke", "uia_action", "drag_and_drop", "scroll"].includes(a?.action)
+        );
+        if (hasType && !hasClick) {
+            return { phase: "typing", label: appLabel ? `Typing in ${appLabel}` : "Typing sequence" };
+        }
+        if (hasType && hasClick) {
+            return { phase: "typing", label: appLabel ? `Controlling & typing in ${appLabel}` : "Executing input sequence" };
+        }
+        return { phase: "clicking", label: appLabel ? `Navigating ${appLabel}` : "Executing desktop sequence" };
+    }
+    if (
+        ["desktop_click", "left_click", "right_click", "double_click", "move_mouse", "desktop_drag", "desktop_scroll"].includes(toolName)
+    ) {
+        const target = args.target ? ` "${args.target}"` : "";
+        return { phase: "clicking", label: `Interacting${target}${appLabel ? ` in ${appLabel}` : ""}` };
+    }
+    if (toolName === "desktop_inspect" || toolName === "take_screenshot" || toolName === "desktop_control") {
+        return { phase: "vision", label: appLabel ? `Scanning ${appLabel}` : "Visual screen scan" };
+    }
+    if (toolName === "browser_navigate" || toolName === "browser_search") {
+        const detail = args.query || args.url || "";
+        return { phase: "browsing", label: detail ? `Browsing: ${String(detail).slice(0, 36)}` : "Launching browser" };
+    }
+    if (["read_file", "write_file", "search_files", "create_directory", "list_directory"].includes(toolName)) {
+        return { phase: "system", label: `File system: ${toolName.replace(/_/g, " ")}` };
+    }
+    if (["get_system_stats", "get_running_processes", "list_applications"].includes(toolName)) {
+        return { phase: "system", label: "Querying system telemetry" };
+    }
+    return { phase: "thinking", label: `Running ${toolName}` };
+}
+
+export async function askOllama(userMessage, options = {}) {
+    const onEvent = typeof options?.onEvent === "function" ? options.onEvent : null;
+    const emitEvent = (payload) => {
+        if (!onEvent) return;
+        try {
+            onEvent({ timestamp: Date.now(), ...payload });
+        } catch {
+            // Never allow observer errors to disrupt core agent execution
+        }
+    };
+
     const messages = [
         {
             role: "system",
@@ -401,6 +481,14 @@ export async function askOllama(userMessage) {
         console.log(
             `[STRANGE:AGENT] [Step ${iteration + 1}/${MAX_ITERATIONS}] [MODEL: ${activeModel}] Processing prompt...`
         );
+        emitEvent({
+            type: "thinking",
+            phase: "thinking",
+            iteration: iteration + 1,
+            max_iterations: MAX_ITERATIONS,
+            model: activeModel,
+            label: iteration === 0 ? "Neural reasoning..." : `Synthesizing step ${iteration + 1}...`
+        });
 
         const response = await ollama.chat({
             model: activeModel,
@@ -471,10 +559,22 @@ export async function askOllama(userMessage) {
 
         // Execute tool calls strictly sequentially one after another
         for (const toolCall of toolCalls) {
+            const toolName = toolCall.function?.name;
+            const activity = classifyToolActivity(toolName, toolCall.function?.arguments);
+
             console.log(
-                `[STRANGE:AGENT] [Step ${iteration + 1}/${MAX_ITERATIONS}] [MODEL: ${mainModelUsed}] Tool call -> ${toolCall.function?.name}`,
+                `[STRANGE:AGENT] [Step ${iteration + 1}/${MAX_ITERATIONS}] [MODEL: ${mainModelUsed}] Tool call -> ${toolName}`,
                 toolCall.function?.arguments
             );
+            emitEvent({
+                type: "tool_start",
+                phase: activity.phase,
+                label: activity.label,
+                iteration: iteration + 1,
+                tool: toolName,
+                arguments: safeParseToolArgs(toolCall.function?.arguments),
+                model: mainModelUsed
+            });
 
             const result = await executeTool(toolCall);
             const innerResult = result?.result;
@@ -491,9 +591,21 @@ export async function askOllama(userMessage) {
                     modelsUsed.push(toolVisionModel);
                 }
                 console.log(
-                    `[STRANGE:AGENT] [Step ${iteration + 1}/${MAX_ITERATIONS}] [MODEL: ${toolVisionModel}] Vision inference executed during ${toolCall.function?.name}`
+                    `[STRANGE:AGENT] [Step ${iteration + 1}/${MAX_ITERATIONS}] [MODEL: ${toolVisionModel}] Vision inference executed during ${toolName}`
                 );
             }
+
+            emitEvent({
+                type: "tool_end",
+                phase: toolVisionModel ? "vision" : activity.phase,
+                label: result?.success === false ? `Tool error: ${toolName}` : `Completed: ${activity.label}`,
+                iteration: iteration + 1,
+                tool: toolName,
+                success: result?.success !== false,
+                model: toolVisionModel || mainModelUsed,
+                vision_model: toolVisionModel || null,
+                timings_ms: innerResult?.timings_ms || null
+            });
 
             executedTools.push({
                 name: toolCall.function.name,
