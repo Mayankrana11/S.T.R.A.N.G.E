@@ -876,9 +876,9 @@ export async function tryResolveWithVision(target, windowInfo, profile, extraCon
     const shotRes = await nativeBridge.send("screenshot", {
         hwnd: windowInfo?.hwnd || 0,
         crop_rect: cropRect,
-        max_width: 1280,
+        max_width: 960,
         format: "jpeg",
-        quality: 82,
+        quality: 78,
         save_path: latestScreenshotPath
     });
     const shotMs = Date.now() - shotStart;
@@ -900,6 +900,11 @@ export async function tryResolveWithVision(target, windowInfo, profile, extraCon
         saved: latestScreenshotPath
     });
 
+    const visionModel = getVisionModel();
+    const coordInstruction = isPixelCoordinateVisionModel(visionModel) && imageSize?.width > 0 && imageSize?.height > 0
+        ? `Return exact pixel bounding box [x1, y1, x2, y2] in this ${imageSize.width}x${imageSize.height} image (x from 0 to ${imageSize.width}, y from 0 to ${imageSize.height}).`
+        : `Return coordinates using 0-1000 normalized bounding box format [x1, y1, x2, y2] where (0,0) is top-left and (1000,1000) is bottom-right of the image.`;
+
     const appHint = profile?.uiHints ? `\nApplication UI Hints: ${profile.uiHints}` : "";
     const winTitle = windowInfo?.title ? `Window Title: "${windowInfo.title}" (${windowInfo.process_name})` : "Full Desktop Screen";
 
@@ -908,9 +913,9 @@ export async function tryResolveWithVision(target, windowInfo, profile, extraCon
 Locate the UI element matching this target: "${target}"
 
 Instructions:
-1. Carefully inspect buttons, icons, playlists, links, tabs, search bars, and text labels in the screenshot.
-2. If the target is an icon button (such as Spotify's green Play triangle button, Spotify's crossed-arrows Shuffle button, a magnifying glass Search icon, or a YouTube video thumbnail), locate the icon's bounding box.
-3. Return coordinates using 0-1000 normalized bounding box format [x1, y1, x2, y2] where (0,0) is top-left and (1000,1000) is bottom-right of the image.
+1. Carefully inspect buttons, icons, playlists, links, tabs, search bars, chat items, and video thumbnails in the screenshot.
+2. If the target is an icon button (such as Spotify's green Play triangle button, Spotify's crossed-arrows Shuffle button, a magnifying glass Search icon, or a YouTube video thumbnail), locate the icon or thumbnail's bounding box.
+3. ${coordInstruction}
 4. If the target element is not currently visible on screen, set "found": false and indicate if scrolling "down" or "up" might reveal it.
 
 Respond ONLY with valid JSON in this exact format:
@@ -925,7 +930,6 @@ Respond ONLY with valid JSON in this exact format:
 }`;
 
     try {
-        const visionModel = getVisionModel();
         logDesktop(
             "VISION:MODEL",
             `[MODEL: ${visionModel}] Running vision grounding inference for target="${target}"`
@@ -1236,9 +1240,9 @@ export async function resolveMultipleTargetsWithVision(targets, windowInfo, prof
     const shotRes = await nativeBridge.send("screenshot", {
         hwnd: windowInfo?.hwnd || 0,
         crop_rect: cropRect,
-        max_width: 1280,
+        max_width: 960,
         format: "jpeg",
-        quality: 82,
+        quality: 78,
         save_path: latestScreenshotPath
     });
     const shotMs = Date.now() - shotStart;
@@ -1251,6 +1255,10 @@ export async function resolveMultipleTargetsWithVision(targets, windowInfo, prof
 
     const captureRect = shotRes.capture_rect;
     const imageSize = shotRes.image_size;
+    const visionModel = getVisionModel();
+    const coordInstruction = isPixelCoordinateVisionModel(visionModel) && imageSize?.width > 0 && imageSize?.height > 0
+        ? `Return exact pixel bounding box [x1, y1, x2, y2] in this ${imageSize.width}x${imageSize.height} image (x from 0 to ${imageSize.width}, y from 0 to ${imageSize.height}).`
+        : `Return coordinates using 0-1000 normalized bounding box format [x1, y1, x2, y2] where (0,0) is top-left and (1000,1000) is bottom-right of the image.`;
     const appHint = profile?.uiHints ? `\nApplication UI Hints: ${profile.uiHints}` : "";
     const winTitle = windowInfo?.title ? `Window Title: "${windowInfo.title}" (${windowInfo.process_name})` : "Full Desktop Screen";
 
@@ -1259,7 +1267,7 @@ export async function resolveMultipleTargetsWithVision(targets, windowInfo, prof
 Locate ALL of the following UI elements in a single pass:
 ${uniqueTargets.map((t, i) => `${i + 1}. "${t}"`).join("\n")}
 
-Return coordinates using 0-1000 normalized bounding box format [x1, y1, x2, y2] where (0,0) is top-left and (1000,1000) is bottom-right of the image.
+${coordInstruction}
 Respond ONLY with valid JSON in this exact format:
 {
   "matches": [
@@ -1274,7 +1282,6 @@ Respond ONLY with valid JSON in this exact format:
 }`;
 
     try {
-        const visionModel = getVisionModel();
         logDesktop(
             "VISION:MODEL",
             `[MODEL: ${visionModel}] Running batched vision grounding for ${uniqueTargets.length} target(s): ${uniqueTargets.join(", ")}`
@@ -2590,17 +2597,17 @@ export async function inspectDesktopUI(args = {}) {
             let shotRes = await nativeBridge.send("screenshot", {
                 hwnd: cropRect ? (windowInfo?.hwnd || 0) : 0,
                 crop_rect: cropRect,
-                max_width: 1280,
+                max_width: 960,
                 format: "jpeg",
-                quality: 82,
+                quality: 78,
                 save_path: savePath
             });
             if ((!shotRes?.success || !shotRes.base64) && cropRect) {
                 shotRes = await nativeBridge.send("screenshot", {
                     hwnd: 0,
-                    max_width: 1280,
+                    max_width: 960,
                     format: "jpeg",
-                    quality: 82,
+                    quality: 78,
                     save_path: savePath
                 });
             }
@@ -2873,9 +2880,14 @@ export async function desktopControl(args = {}) {
 
                 const isElectron = isElectronOrCefWindow(windowInfo, profile);
 
+                // If Chrome just opened a heavy page (like YouTube), let it settle briefly on cycle 1
+                if (cycle === 1 && (profile?.id === "chrome" || /chrome/i.test(windowInfo?.process_name || ""))) {
+                    await sleep(900);
+                }
+
                 // 1. Gather fast compact screen state (Windows UIA + Local Windows OCR)
                 const compactState = await getCompactScreenState(windowInfo, {
-                    includeOcr: isElectron || cycle > 1,
+                    includeOcr: true,
                     maxElements: 75,
                     timings
                 });
@@ -2886,11 +2898,15 @@ export async function desktopControl(args = {}) {
                 const uiaElements = compactState.uia_elements || [];
                 const ocrLines = compactState.ocr_lines || [];
 
-                // Only capture and attach a screenshot image when UIA does not expose enough semantic controls
-                // (e.g. Electron/CEF apps) OR when recovering from an action failure / visual verification checkpoint!
-                const needsVisualImage =
+                // Always attach a visual screenshot in desktop_control for web/chat/media/Electron apps
+                // (Chrome/YouTube, WhatsApp, Spotify, Steam, Discord) OR when UIA is sparse OR after a transition/failure!
+                const isVisualApp =
                     isElectron ||
-                    uiaElements.length < 6 ||
+                    ["chrome", "whatsapp", "spotify", "steam", "discord", "paint"].includes(profile?.id || "");
+                const needsVisualImage =
+                    isVisualApp ||
+                    cycle === 1 ||
+                    uiaElements.length < 10 ||
                     nextCheckpointReason === "action_failed" ||
                     nextCheckpointReason === "depends_on_new_info" ||
                     nextCheckpointReason === "significant_transition";
@@ -2910,9 +2926,9 @@ export async function desktopControl(args = {}) {
                     shotRes = await nativeBridge.send("screenshot", {
                         hwnd: windowInfo?.hwnd || 0,
                         crop_rect: cropRect,
-                        max_width: 1280,
+                        max_width: 960,
                         format: "jpeg",
-                        quality: 82,
+                        quality: 78,
                         save_path: stepShotPath
                     });
                     timings.screenshot_capture_ms += Date.now() - shotStart;
@@ -2957,6 +2973,13 @@ export async function desktopControl(args = {}) {
 
                 const appHint = profile?.uiHints ? `\nApplication UI Hints: ${profile.uiHints}` : "";
 
+                const hasVisionImagePreview = Boolean(shotRes?.success && shotRes.base64);
+                const selectedPreviewModel = hasVisionImagePreview ? getVisionModel() : getMainModel();
+                const bboxRule =
+                    hasVisionImagePreview && isPixelCoordinateVisionModel(selectedPreviewModel) && imageSize?.width > 0
+                        ? `For visual elements (thumbnails, icons, chat rows, song rows, search boxes), provide exact pixel "bbox_2d": [x1, y1, x2, y2] within this ${imageSize.width}x${imageSize.height} screenshot.`
+                        : `For visual elements missing from UIA/OCR, provide 0-1000 normalized "bbox_2d": [x1, y1, x2, y2].`;
+
                 // Requirement 2 & 5: Separate planning from execution — ask Qwen to generate a batched sequence
                 // of actions up to the next checkpoint in a single inference call!
                 const plannerPrompt = `You are S.T.R.A.N.G.E., an autonomous desktop automation planner controlling "${windowInfo?.title || appName || "Desktop"}".${appHint}${uiaContext}${ocrContext}${historyText}
@@ -2966,24 +2989,25 @@ Checkpoint Cycle: ${cycle} of ${maxCheckpoints} (Trigger: ${nextCheckpointReason
 
 Instructions:
 1. If the User Goal is ALREADY completely achieved based on the current screen state and executed actions, return "status": "done", "completes_goal": true, "depends_on_new_info": false, and "actions": [].
-2. Otherwise, plan the COMPLETE sequence of 1 to 6 sequential desktop actions ("actions": [...]) needed to accomplish the goal right now in a single batch without taking extra screenshots between steps.
-   - Example batch 1 (Calculator): [{"action": "left_click", "target": "Clear"}, {"action": "left_click", "target": "Five"}, {"action": "left_click", "target": "Plus"}, {"action": "left_click", "target": "Five"}, {"action": "left_click", "target": "Equals"}]
-   - Example batch 2 (Searching): [{"action": "key_press", "key": "ctrl+k"}, {"action": "wait", "duration_ms": 150}, {"action": "type_text", "text": "songs", "press_enter": true}]
-3. If your planned sequence finishes the User Goal, you MUST set "completes_goal": true and "depends_on_new_info": false so execution stops immediately after the batch without taking another photo! Only set "depends_on_new_info": true if a new page/dialog must load before you can see what to click next.
-4. ALWAYS set "target" (and "uia_id" when matching a UIA control above). Only provide "bbox_2d" if the element is a visual icon missing from both UIA and Local OCR.
+2. Otherwise, plan the sequence of 1 to 4 sequential desktop actions ("actions": [...]) needed right now up to the next visual checkpoint:
+   - WhatsApp messaging: FIRST click the search box ("Search or start a new chat") and type the contact/group name (with completes_goal: false, depends_on_new_info: true). On the NEXT cycle, click the matching chat in the left sidebar. On the FINAL cycle, click "Type a message", type the message with press_enter: true, and set completes_goal: true!
+   - Spotify playing a song: FIRST click Search (or press ctrl+k), type the song/artist name, press Enter (with completes_goal: false, depends_on_new_info: true). On the NEXT cycle, click the song / green Play button and set completes_goal: true!
+   - YouTube opening a video: Click directly on the requested video thumbnail/title using its bbox_2d or OCR/UIA text and set completes_goal: true!
+3. CRITICAL: ONLY set "completes_goal": true if this batch performs the FINAL required action (actually clicking the video, pressing Play, or sending the message). If the screen must update first so you can click a search result or chat next, you MUST set "completes_goal": false and "depends_on_new_info": true!
+4. ALWAYS set "target" (and "uia_id" if listed in UIA above). ${bboxRule}
 
 Return ONLY valid JSON with this structure:
 {
   "thought": "1-sentence observation and plan for this action batch",
   "status": "continue",
-  "completes_goal": true,
-  "depends_on_new_info": false,
+  "completes_goal": false,
+  "depends_on_new_info": true,
   "actions": [
     {
       "action": "left_click" | "double_click" | "right_click" | "middle_click" | "move_mouse" | "drag_and_drop" | "type_text" | "scroll" | "key_press" | "wait",
-      "target": "exact name of UIA/OCR element",
+      "target": "exact name or visual description of element",
       "uia_id": null,
-      "bbox_2d": null,
+      "bbox_2d": [x1, y1, x2, y2],
       "text": "",
       "press_enter": true,
       "clear_first": false,
@@ -3142,7 +3166,7 @@ Return ONLY valid JSON with this structure:
                         }
                     }
 
-                    // Only attach vision bbox_2d coordinates if no UIA element matched OR as a fallback while keeping prefer_uia = true
+                    // Attach vision bbox_2d coordinates whenever provided; if no UIA id matched, click directly at grounded coordinates
                     if (Array.isArray(rawStep.bbox_2d) && rawStep.bbox_2d.length === 4) {
                         const coords = parseVisionCoordinates(
                             { found: true, bbox_2d: rawStep.bbox_2d },
@@ -3153,6 +3177,10 @@ Return ONLY valid JSON with this structure:
                         if (coords) {
                             nativeStep.x = coords.x;
                             nativeStep.y = coords.y;
+                            if (nativeStep.uia_id === undefined) {
+                                nativeStep.prefer_uia = false;
+                                nativeStep.resolved_by = "vision_planner";
+                            }
                         }
                     }
 
@@ -3165,7 +3193,7 @@ Return ONLY valid JSON with this structure:
 
                 // 3. Execute the entire planned sequence in C# without calling Qwen between actions!
                 const batchStart = Date.now();
-                const batchRes = await nativeBridge.send("execute_action_sequence", {
+                let batchRes = await nativeBridge.send("execute_action_sequence", {
                     actions: nativeBatch,
                     expected_hwnd: windowInfo?.hwnd || 0,
                     expected_pid: windowInfo?.pid || 0,
@@ -3174,11 +3202,50 @@ Return ONLY valid JSON with this structure:
                     stop_on_dialog: true,
                     confirm_destructive: confirmDestructive,
                     depends_on_new_info: Boolean(plan.depends_on_new_info),
-                    inter_action_delay_ms: 80,
+                    inter_action_delay_ms: 90,
                     capture_state_after: true
                 });
                 const batchBridgeMs = Date.now() - batchStart;
                 mergeNativeTimings(timings, batchRes?.timings_ms, batchBridgeMs);
+
+                // If a step failed because UIA/OCR couldn't find its target string and it lacked bbox coords, ground it via vision once!
+                const failIdx = batchRes?.failed_step_index;
+                const failItem = Array.isArray(batchRes?.results) && failIdx !== null && failIdx !== undefined
+                    ? batchRes.results[failIdx]
+                    : null;
+                if (
+                    !batchRes?.success &&
+                    failIdx >= 0 &&
+                    failIdx < nativeBatch.length &&
+                    (failItem?.target_not_found || failItem?.uia_found === false) &&
+                    nativeBatch[failIdx]?.target &&
+                    nativeBatch[failIdx]?.x === undefined
+                ) {
+                    const rem = nativeBatch.slice(failIdx);
+                    const visRes = await tryResolveWithVision(rem[0].target, windowInfo, profile, "", timings);
+                    if (visRes.vision_model) visionModelUsed = visRes.vision_model;
+                    if (visRes.found) {
+                        rem[0].x = visRes.x;
+                        rem[0].y = visRes.y;
+                        rem[0].prefer_uia = false;
+                        rem[0].resolved_by = "vision_fallback";
+                        const retryStart = Date.now();
+                        const retryRes = await nativeBridge.send("execute_action_sequence", {
+                            actions: rem,
+                            expected_hwnd: windowInfo?.hwnd || 0,
+                            expected_pid: windowInfo?.pid || 0,
+                            stop_on_error: true,
+                            stop_on_window_change: true,
+                            stop_on_dialog: true,
+                            confirm_destructive: confirmDestructive,
+                            depends_on_new_info: Boolean(plan.depends_on_new_info),
+                            inter_action_delay_ms: 90,
+                            capture_state_after: true
+                        });
+                        mergeNativeTimings(timings, retryRes?.timings_ms, Date.now() - retryStart);
+                        batchRes = retryRes;
+                    }
+                }
 
                 sessionPerformanceStats.total_sequences += 1;
                 sessionPerformanceStats.total_actions_executed += Number(batchRes?.total_executed || 0);
@@ -3256,6 +3323,28 @@ Return ONLY valid JSON with this structure:
                     };
                 }
 
+                if (batchRes?.success === false) {
+                    const lastErr = String(batchRes?.results?.find((r) => !r.success)?.error || batchRes?.error || "");
+                    if (/stuck at \(0,0\)|desktop is unlocked|elevated \(Admin\)/i.test(lastErr)) {
+                        return {
+                            success: false,
+                            action: "desktop_control",
+                            model: visionModelUsed || usedCycleModel,
+                            vision_model: visionModelUsed,
+                            failed_stage: "input_injection_blocked",
+                            goal,
+                            app_name: profile?.id || appName || windowInfo?.process_name || null,
+                            window_title: windowInfo?.title || null,
+                            steps_executed: stepHistory,
+                            total_steps: stepHistory.length,
+                            checkpoints: checkpointLogs,
+                            error: lastErr,
+                            timings_ms: finalizeTimingBucket(timings, opStart),
+                            simulated: false
+                        };
+                    }
+                }
+
                 // Requirement 5: If the batch succeeded, completed the goal, and no dialog or failure occurred,
                 // skip any redundant post-execution vision inference!
                 if (batchRes?.success && plan.completes_goal && !batchRes.dialog_appeared && !plan.depends_on_new_info) {
@@ -3279,7 +3368,7 @@ Return ONLY valid JSON with this structure:
                     };
                 }
 
-                if (!evaluatedCp.should_request_visual_inference) {
+                if (!evaluatedCp.should_request_visual_inference && plan.completes_goal !== false && !plan.depends_on_new_info) {
                     sessionPerformanceStats.vision_inferences_skipped_by_checkpoint += 1;
                     return {
                         success: Boolean(batchRes?.success),
@@ -3300,12 +3389,14 @@ Return ONLY valid JSON with this structure:
                     };
                 }
 
-                nextCheckpointReason = evaluatedCp.primary_reason;
-                await sleep(250);
+                nextCheckpointReason = evaluatedCp.primary_reason === "none" ? "depends_on_new_info" : evaluatedCp.primary_reason;
+                await sleep(650);
             }
 
+            const anySucceeded = stepHistory.some((s) => s.success);
+            const lastSucceeded = stepHistory.length > 0 ? Boolean(stepHistory[stepHistory.length - 1].success) : false;
             return {
-                success: true,
+                success: anySucceeded && lastSucceeded,
                 action: "desktop_control",
                 model: visionModelUsed || lastControlModelUsed || null,
                 vision_model: visionModelUsed || null,
@@ -3314,6 +3405,7 @@ Return ONLY valid JSON with this structure:
                 window_title: windowInfo?.title || null,
                 target_window: windowInfo,
                 status: "max_steps_reached",
+                error: anySucceeded && lastSucceeded ? undefined : "Reached maximum desktop_control checkpoints before completing the goal.",
                 steps_executed: stepHistory,
                 total_steps: stepHistory.length,
                 checkpoints: checkpointLogs,
