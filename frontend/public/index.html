@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>S.T.R.A.N.G.E. // Autonomous Neural Interface</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <div class="hud-backdrop" aria-hidden="true">
+        <div class="hud-grid"></div>
+        <div class="hud-vignette"></div>
+    </div>
+
+    <div class="app-shell">
+        <!-- Top Telemetry Header -->
+        <header class="hud-header">
+            <div class="brand-group">
+                <div class="brand-mark" aria-hidden="true">
+                    <span class="brand-dot"></span>
+                </div>
+                <div class="brand-text">
+                    <h1>S.T.R.A.N.G.E.</h1>
+                    <span class="brand-sub">SMART TASK REASONING &amp; AUTONOMOUS NAVIGATION</span>
+                </div>
+            </div>
+
+            <div class="status-cluster">
+                <div id="backend-badge" class="telemetry-pill offline" title="Backend connection status">
+                    <span class="pill-dot"></span>
+                    <span id="backend-status-text">CONNECTING</span>
+                </div>
+                <div id="model-badge" class="telemetry-pill" title="Active Ollama reasoning model">
+                    <span class="pill-label">LLM</span>
+                    <span id="llm-model-name">—</span>
+                </div>
+                <div id="vision-badge" class="telemetry-pill" title="Active Ollama vision grounding model">
+                    <span class="pill-label">VIS</span>
+                    <span id="vision-model-name">—</span>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <button id="mute-btn" type="button" class="icon-btn" aria-pressed="false" title="Toggle voice output">
+                    <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                    <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <line x1="23" y1="9" x2="17" y2="15"></line>
+                        <line x1="17" y1="9" x2="23" y2="15"></line>
+                    </svg>
+                    <span id="mute-label">VOICE ON</span>
+                </button>
+
+                <button id="voice-settings-btn" type="button" class="icon-btn" popovertarget="voice-popover" title="Configure TTS voice (.env)">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                    <span>VOICE</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Voice Settings Popover (syncs directly with frontend/.env) -->
+        <div id="voice-popover" popover class="voice-popover" role="dialog" aria-label="Voice Output Settings">
+            <div class="popover-header">
+                <div>
+                    <h2>Voice Output Matrix</h2>
+                    <p class="popover-sub">Synced with <code>frontend/.env</code></p>
+                </div>
+                <button type="button" class="popover-close" popovertarget="voice-popover" popovertargetaction="hide" aria-label="Close voice settings">&times;</button>
+            </div>
+
+            <div class="popover-body">
+                <label class="field-label" for="tts-provider-select">TTS Engine</label>
+                <select id="tts-provider-select" class="hud-select">
+                    <option value="edge">Edge Neural TTS (Free, Fast, High Quality)</option>
+                    <option value="windows">Windows SAPI (Free, 100% Offline)</option>
+                    <option value="browser">Browser Speech Synthesis (Instant)</option>
+                </select>
+
+                <label class="field-label" for="tts-voice-select">Voice Preset</label>
+                <select id="tts-voice-select" class="hud-select"></select>
+
+                <label class="field-label" for="tts-rate-select">Speech Cadence</label>
+                <select id="tts-rate-select" class="hud-select">
+                    <option value="-5%">Calm (-5%)</option>
+                    <option value="+0%">Normal (0%)</option>
+                    <option value="+8%">Responsive (+8%)</option>
+                    <option value="+15%">Fast (+15%)</option>
+                    <option value="+22%">Rapid (+22%)</option>
+                </select>
+
+                <div class="popover-actions">
+                    <button id="tts-test-btn" type="button" class="hud-btn secondary">Test Voice</button>
+                    <button id="tts-save-btn" type="button" class="hud-btn primary">Save to .env</button>
+                </div>
+                <p id="tts-status-note" class="tts-note" aria-live="polite"></p>
+            </div>
+        </div>
+
+        <!-- Main Workspace -->
+        <main id="hud-main" class="hud-main">
+            <!-- Left: Holographic Neural Core / Visualizer Theater -->
+            <section class="orb-stage" aria-label="Holographic Neural Core">
+                <div class="stage-frame">
+                    <span class="corner tl" aria-hidden="true"></span>
+                    <span class="corner tr" aria-hidden="true"></span>
+                    <span class="corner bl" aria-hidden="true"></span>
+                    <span class="corner br" aria-hidden="true"></span>
+
+                    <div id="orb-stage-meta" class="stage-meta top">
+                        <span id="neural-metric-left">SYNAPTIC CORE // ONLINE</span>
+                        <span id="neural-metric-right">LEARNING LOOP: ACTIVE</span>
+                    </div>
+
+                    <!-- Visualizer Mode Top Header (shown during holographic explanations) -->
+                    <div id="viz-header" class="viz-header hidden">
+                        <div class="viz-title-wrap">
+                            <span class="viz-tag">HOLOGRAPHIC SIMULATION</span>
+                            <h2 id="viz-title">TOPIC</h2>
+                            <span id="viz-subtitle" class="viz-subtitle">Interactive Breakdown</span>
+                        </div>
+                        <button id="viz-exit-btn" type="button" class="viz-exit-btn" title="Return to Neural Core (Esc)">
+                            &times; Return to Core
+                        </button>
+                    </div>
+
+                    <div class="orb-viewport">
+                        <canvas id="orb-canvas" aria-label="S.T.R.A.N.G.E. holographic neural orb visualization"></canvas>
+                    </div>
+
+                    <!-- Standard Orb Readout -->
+                    <div id="orb-readout" class="orb-readout">
+                        <div id="orb-mode-pill" class="mode-pill mode-idle">
+                            <span class="mode-pulse"></span>
+                            <span id="orb-mode-text">STANDBY // NEURAL LEARNING</span>
+                        </div>
+                        <p id="orb-activity-caption" class="activity-caption" aria-live="polite">
+                            Awaiting vocal or text command.
+                        </p>
+                        <button id="stop-speech-btn" type="button" class="stop-speech-btn hidden">
+                            <span class="stop-square"></span> Stop Speaking
+                        </button>
+                    </div>
+
+                    <!-- Visualizer Stage Timeline & Narration Dock -->
+                    <div id="viz-dock" class="viz-dock hidden">
+                        <div id="viz-stages-bar" class="viz-stages-bar" role="tablist" aria-label="Explanation stages"></div>
+                        <p id="viz-narration-text" class="viz-narration-text" aria-live="polite"></p>
+                        <div class="viz-controls">
+                            <button id="viz-prev-btn" type="button" class="viz-ctrl-btn" title="Previous stage">&larr; Prev</button>
+                            <button id="viz-playpause-btn" type="button" class="viz-ctrl-btn primary" title="Pause or replay stage">Pause</button>
+                            <button id="viz-next-btn" type="button" class="viz-ctrl-btn" title="Next stage">Next &rarr;</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right: Live Command & Telemetry Feed -->
+            <section class="feed-panel" aria-label="Command and Telemetry Stream">
+                <div class="feed-header">
+                    <div class="feed-title">
+                        <span class="feed-dot"></span>
+                        <span>NEURAL CONSOLE // I/O STREAM</span>
+                    </div>
+                    <button id="clear-feed-btn" type="button" class="text-btn" title="Clear conversation feed">Clear</button>
+                </div>
+
+                <div id="chat-feed" class="chat-feed scroller" role="log" aria-live="polite" tabindex="0">
+                    <!-- Welcome message injected by app.js -->
+                </div>
+            </section>
+        </main>
+
+        <!-- Bottom Command Dock -->
+        <footer class="command-dock">
+            <form id="prompt-form" class="command-bar" autocomplete="off">
+                <button
+                    id="mic-btn"
+                    type="button"
+                    class="mic-btn"
+                    aria-pressed="false"
+                    aria-label="Click to talk"
+                    title="Click to talk (Alt+V)"
+                >
+                    <span class="mic-ring" aria-hidden="true"></span>
+                    <svg class="mic-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <line x1="12" y1="19" x2="12" y2="23"></line>
+                        <line x1="8" y1="23" x2="16" y2="23"></line>
+                    </svg>
+                </button>
+
+                <div class="input-wrap">
+                    <span class="prompt-prefix" aria-hidden="true">S.T.R.A.N.G.E&gt;</span>
+                    <input
+                        id="prompt-input"
+                        type="text"
+                        placeholder="Type a command or click the microphone to speak..."
+                        aria-label="Command prompt input"
+                        spellcheck="false"
+                    />
+                </div>
+
+                <button id="send-btn" type="submit" class="send-btn" aria-label="Send command">
+                    <span>EXECUTE</span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="22" y1="2" x2="11" y2="13"></line>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                    </svg>
+                </button>
+            </form>
+            <div class="dock-hints">
+                <span>Click Mic or press <kbd>Alt</kbd>+<kbd>V</kbd> to talk</span>
+                <span><kbd>Enter</kbd> Execute · <kbd>&uarr;</kbd><kbd>&darr;</kbd> Command History</span>
+                <span id="tts-active-footer">Voice: Loading...</span>
+            </div>
+        </footer>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+</body>
+</html>
