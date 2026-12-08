@@ -15,6 +15,19 @@ const app = express();
 
 app.use(express.json());
 
+app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+    if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+    }
+    next();
+});
+
 const PORT = process.env.PORT || 3000;
 
 app.get("/", async (req, res) => {
@@ -48,6 +61,44 @@ app.post("/chat", async (req, res) => {
             success: false,
             error: error.message
         });
+    }
+});
+
+app.post("/chat/stream", async (req, res) => {
+    const { message } = req.body ?? {};
+
+    if (!message || typeof message !== "string") {
+        return res.status(400).json({
+            success: false,
+            error: "Message must be a string"
+        });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (eventName, payload) => {
+        if (res.writableEnded) return;
+        res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+        const result = await askOllama(message, {
+            onEvent: (evt) => sendEvent("status", evt)
+        });
+        sendEvent("result", result);
+    } catch (error) {
+        console.error(error);
+        sendEvent("error", {
+            success: false,
+            error: error.message
+        });
+    } finally {
+        if (!res.writableEnded) {
+            res.end();
+        }
     }
 });
 
