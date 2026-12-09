@@ -2610,6 +2610,9 @@ namespace StrangeDesktopNative
                 {
                     foreach (var pf in procFilter)
                     {
+                        // Never allow generic ApplicationFrameHost to match without a title match
+                        if (pLower == "applicationframehost" && pf == "applicationframehost")
+                            continue;
                         if (pLower == pf)
                         {
                             procMatch = true;
@@ -2644,7 +2647,7 @@ namespace StrangeDesktopNative
 
                 if (procFilter.Count > 0 && !procMatch)
                 {
-                    if (pLower != "applicationframehost" && tLower != titleQuery)
+                    if (pLower != "applicationframehost" && !titleMatch)
                         continue;
                 }
 
