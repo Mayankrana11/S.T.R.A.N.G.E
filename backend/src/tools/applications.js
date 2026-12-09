@@ -121,6 +121,20 @@ export const APPLICATION_REGISTRY = [
         ]
     },
     {
+        id: "apple_music",
+        name: "Apple Music",
+        executable: "AppleMusic",
+        aliases: [
+            "apple music",
+            "applemusic",
+            "apple music app",
+            "apple music player",
+            "apple music client",
+            "itunes",
+            "itunes music"
+        ]
+    },
+    {
         id: "whatsapp",
         name: "WhatsApp",
         executable: "whatsapp",
@@ -788,6 +802,55 @@ function findDiscordExecutables() {
     return candidates;
 }
 
+function findAppleMusicTargets() {
+    const candidates = [];
+    const explorerPath = pathExists(path.join(SYSTEM_ROOT, "explorer.exe"))
+        ? path.join(SYSTEM_ROOT, "explorer.exe")
+        : "C:\\Windows\\explorer.exe";
+
+    if (LOCALAPPDATA) {
+        const winAppsAlias = path.join(LOCALAPPDATA, "Microsoft", "WindowsApps", "AppleMusic.exe");
+        if (pathExists(winAppsAlias)) {
+            candidates.push({
+                executable: winAppsAlias,
+                args: []
+            });
+        }
+
+        const packagesDir = path.join(LOCALAPPDATA, "Packages");
+        const defaultStoreFamily = "AppleInc.AppleMusicWin_nzyj5cx40ttqa";
+        if (pathExists(path.join(packagesDir, defaultStoreFamily))) {
+            candidates.push({
+                executable: explorerPath,
+                args: [`shell:AppsFolder\\${defaultStoreFamily}!App`]
+            });
+        } else {
+            try {
+                if (fs.existsSync(packagesDir)) {
+                    const pkg = fs
+                        .readdirSync(packagesDir)
+                        .find(name => name.toLowerCase().startsWith("appleinc.applemusicwin_"));
+                    if (pkg) {
+                        candidates.push({
+                            executable: explorerPath,
+                            args: [`shell:AppsFolder\\${pkg}!App`]
+                        });
+                    }
+                }
+            } catch {
+                // ignore
+            }
+        }
+    }
+
+    candidates.push({
+        executable: explorerPath,
+        args: ["shell:AppsFolder\\AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"]
+    });
+
+    return candidates;
+}
+
 function findWhatsAppTargets() {
     const candidates = [];
     const explorerPath = pathExists(path.join(SYSTEM_ROOT, "explorer.exe"))
@@ -949,6 +1012,8 @@ function getCandidateTargets(app) {
                 { executable: path.join(LOCALAPPDATA, "Spotify", "Spotify.exe"), args: [] },
                 { executable: path.join(LOCALAPPDATA, "Microsoft", "WindowsApps", "Spotify.exe"), args: [] }
             ];
+        case "apple_music":
+            return findAppleMusicTargets();
         case "notepad":
             return [
                 { executable: path.join(SYSTEM_ROOT, "System32", "notepad.exe"), args: [] },
@@ -1080,6 +1145,7 @@ export async function closeApplication(args) {
         steam: ["steam.exe", "steamwebhelper.exe"],
         discord: ["Discord.exe"],
         spotify: ["Spotify.exe"],
+        apple_music: ["AppleMusic.exe"],
         whatsapp: ["WhatsApp.Root.exe", "WhatsApp.exe"]
     };
 
