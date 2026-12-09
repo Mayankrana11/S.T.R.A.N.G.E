@@ -140,6 +140,39 @@ export async function executeTool(toolCall) {
 
     try {
         const preInvokeOverheadMs = Date.now() - execStartMs;
+
+        // Prevent Store/WinUI3 apps (like WhatsApp, Apple Music, Spotify) from toggling/minimizing
+        // when open_application is called while their window is already open — just focus cleanly!
+        if (name === "open_application" && ["whatsapp", "apple_music", "spotify"].includes(validation.data.app_name)) {
+            try {
+                const alreadyOpen = await ensureTargetWindow(validation.data.app_name, {
+                    waitTimeoutMs: 450,
+                    settleAfterFocusMs: 120
+                });
+                if (alreadyOpen?.success && alreadyOpen.window && !alreadyOpen.window.is_minimized) {
+                    recordActiveApplicationContext(validation.data.app_name, alreadyOpen.window);
+                    return {
+                        success: true,
+                        tool: name,
+                        result: {
+                            success: true,
+                            action: "open_application",
+                            application: validation.data.app_name,
+                            canonical_id: validation.data.app_name,
+                            application_name: alreadyOpen.profile?.name || validation.data.app_name,
+                            already_running: true,
+                            window_ready: true,
+                            window_title: alreadyOpen.window.title,
+                            hwnd: alreadyOpen.window.hwnd,
+                            simulated: false
+                        }
+                    };
+                }
+            } catch {
+                // Not open yet; proceed with normal launch
+            }
+        }
+
         const result = await tool.execute(validation.data);
 
         if (result && typeof result === "object" && result.timings_ms) {
