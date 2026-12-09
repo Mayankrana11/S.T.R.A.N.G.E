@@ -183,8 +183,8 @@ that describes the tool's execution environment. It does not belong in the path.
 Before calling any filesystem tool, verify that the path does not begin with "sandbox/".
 
 APPLICATION LAUNCHING AND CLOSING:
-- Supported applications include Visual Studio Code (vscode), Visual Studio (visual_studio), WhatsApp (whatsapp), Google Chrome (chrome), Notepad (notepad), Calculator (calculator), Paint (paint), Steam (steam), Discord (discord), and Spotify (spotify).
-- When the user asks to open or launch an application (including by alias or role such as "my code editor" -> "vscode", or "whatsapp" -> "whatsapp" desktop app via open_application, never via browser), call open_application directly instead of list_applications.
+- Supported applications include Visual Studio Code (vscode), Visual Studio (visual_studio), WhatsApp (whatsapp), Google Chrome (chrome), Notepad (notepad), Calculator (calculator), Paint (paint), Steam (steam), Discord (discord), Spotify (spotify), and Apple Music (apple_music).
+- When the user asks to open or launch an application (including by alias or role such as "my code editor" -> "vscode", "apple music" -> "apple_music", or "whatsapp" -> "whatsapp" desktop app via open_application, never via browser), call open_application directly instead of list_applications.
 - When the user asks to close, quit, exit, or terminate an application, call close_application directly.
 
 BATCHED DESKTOP AUTOMATION (SEPARATE PLANNING FROM EXECUTION):
@@ -193,11 +193,12 @@ BATCHED DESKTOP AUTOMATION (SEPARATE PLANNING FROM EXECUTION):
   2. For simple deterministic single-screen typing or calculation (such as Calculator math or typing text into Notepad), use execute_action_sequence in a SINGLE tool call:
      - Calculator (e.g. "do 5+5"): {"app_name": "calculator", "actions": [{"action": "type_text", "text": "5+5=", "clear_first": true}]}
      - Notepad (e.g. "type hello"): {"app_name": "notepad", "actions": [{"action": "type_text", "text": "hello"}]}
-  3. For visual or multi-screen in-app tasks where you must locate, click, search, select, or play dynamic UI items (such as opening/clicking a video on YouTube, finding a contact/group chat and sending a message in WhatsApp, searching and playing a song or playlist in Spotify, or clicking buttons inside Steam/Discord/Chrome), ALWAYS call desktop_control with app_name and the full remaining goal AFTER opening the app/URL:
+  3. For visual or multi-screen in-app tasks where you must locate, click, search, select, or play dynamic UI items (such as opening/clicking a video on YouTube, finding a contact/group chat and sending a message in WhatsApp, searching and playing a song or playlist in Spotify or Apple Music, or clicking buttons inside Steam/Discord/Chrome), ALWAYS call desktop_control with app_name and the full remaining goal AFTER opening the app/URL:
      - YouTube (after browser_navigate): {"app_name": "chrome", "goal": "Click and open the first video on the YouTube homepage"}
      - WhatsApp (after open_application): {"app_name": "whatsapp", "goal": "Search for 'family group', open that chat, and send the message: ..."}
-     - Spotify (after open_application): {"app_name": "spotify", "goal": "Search for 'Mockingbird by Eminem' and play the song"}
-  4. NEVER guess blind keyboard-only shortcuts (like ctrl+k -> wait -> type_text) for WhatsApp messaging, Spotify playback, or YouTube video clicking — use desktop_control so S.T.R.A.N.G.E visually locates and clicks the actual UI elements.
+     - Spotify (after open_application): {"app_name": "spotify", "goal": "Search for 'Ransom' and play it"}
+     - Apple Music (after open_application): {"app_name": "apple_music", "goal": "Search for 'Ransom' and play it"}
+  4. NEVER guess blind keyboard-only shortcuts (like ctrl+k -> wait -> type_text) for WhatsApp messaging, Spotify/Apple Music playback, or YouTube video clicking — use desktop_control so S.T.R.A.N.G.E visually locates and clicks the actual UI elements.
   5. NEVER call desktop_inspect or take_screenshot when the user wants you to click, open, play, or send something — desktop_inspect ONLY reads the screen and does NOT click anything.
 `;
 
