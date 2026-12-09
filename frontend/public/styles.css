@@ -444,6 +444,24 @@ html, body {
     color: var(--text-secondary);
 }
 
+.viz-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.viz-lens-select {
+    padding: 6px 9px;
+    border-radius: 9px;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    background: rgba(6, 16, 34, 0.9);
+    color: var(--cyan-soft);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+
 .viz-exit-btn {
     padding: 6px 12px;
     border-radius: 9px;
