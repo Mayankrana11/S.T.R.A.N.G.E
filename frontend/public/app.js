@@ -34,6 +34,7 @@ const stopSpeechBtn = document.getElementById("stop-speech-btn");
 const vizHeader = document.getElementById("viz-header");
 const vizTitle = document.getElementById("viz-title");
 const vizSubtitle = document.getElementById("viz-subtitle");
+const vizArchetypeSelect = document.getElementById("viz-archetype-select");
 const vizExitBtn = document.getElementById("viz-exit-btn");
 const vizDock = document.getElementById("viz-dock");
 const vizStagesBar = document.getElementById("viz-stages-bar");
@@ -678,6 +679,43 @@ async function runVisualizerStage(index) {
     }
 }
 
+function enterVisualizerPreview(preview) {
+    if (!preview) return;
+    const previewBlueprint = {
+        title: preview.title,
+        subtitle: preview.subtitle || "Calibrating holographic markings...",
+        archetype: preview.archetype,
+        palette: preview.palette,
+        summary: "",
+        stages: [
+            {
+                step_title: "Calibrating",
+                narration: "Calibrating holographic simulation and analytical markings...",
+                highlight_zone: "core",
+                labels: []
+            }
+        ]
+    };
+
+    hudMain.classList.add("visualizer-active");
+    orbStageMeta.classList.add("hidden");
+    orbReadout.classList.add("hidden");
+    vizHeader.classList.remove("hidden");
+    vizDock.classList.remove("hidden");
+
+    vizTitle.textContent = previewBlueprint.title;
+    vizSubtitle.textContent = previewBlueprint.subtitle;
+    if (vizArchetypeSelect) vizArchetypeSelect.value = previewBlueprint.archetype;
+    vizStagesBar.innerHTML = `<span class="viz-stage-pill active"><span class="viz-stage-num">...</span><span>Generating stages</span></span>`;
+    vizNarrationText.textContent = "Synthesizing holographic breakdown...";
+    vizPrevBtn.disabled = true;
+    vizNextBtn.disabled = true;
+
+    orb.enterVisualizer(previewBlueprint);
+    setTimeout(() => orb.resize(), 60);
+    setTimeout(() => orb.resize(), 380);
+}
+
 function enterVisualizerMode(blueprint) {
     activeBlueprint = blueprint;
     activeStageIdx = 0;
@@ -692,6 +730,7 @@ function enterVisualizerMode(blueprint) {
 
     vizTitle.textContent = blueprint.title;
     vizSubtitle.textContent = blueprint.subtitle;
+    if (vizArchetypeSelect) vizArchetypeSelect.value = blueprint.archetype;
     renderStagePills(blueprint);
 
     orb.enterVisualizer(blueprint);
@@ -918,10 +957,15 @@ function startVoiceCapture() {
 // UNIFIED PROMPT DISPATCH (ACTION BACKEND OR VISUALIZER MODE)
 // ==========================================================
 
-async function handleVisualizerPrompt(message, pendingCard) {
+async function handleVisualizerPrompt(message, pendingCard, preview = null) {
     playInstantAcknowledgement("visualizer");
-    setOrbState("thinking", "Synthesizing holographic simulation blueprint...");
-    appendLiveStep(pendingCard.liveSteps, "> Generating 3D holographic simulation & callouts...", "active");
+    // Immediately morph orb into the live 3D simulation (<300ms!) while Ollama generates labels & narration
+    if (preview) {
+        enterVisualizerPreview(preview);
+    } else {
+        setOrbState("thinking", "Synthesizing holographic simulation blueprint...");
+    }
+    appendLiveStep(pendingCard.liveSteps, "> Projecting 3D hologram & calibrating callouts...", "active");
 
     try {
         const res = await fetch("/api/explain", {
@@ -940,6 +984,7 @@ async function handleVisualizerPrompt(message, pendingCard) {
         enterVisualizerMode(data.blueprint);
     } catch (err) {
         // Fallback smoothly to normal backend chat if visualizer fails
+        exitVisualizerMode();
         appendLiveStep(pendingCard.liveSteps, `! Visualizer unavailable (${err.message}); using standard response`, "fail");
         await executeBackendStreamPrompt(message, pendingCard, { skipAck: true });
     }
@@ -1082,6 +1127,7 @@ async function submitPrompt(rawText, source = "text") {
 
     // Fast intent check: should this enter Holographic Visualizer Mode?
     let useVisualizer = false;
+    let instantPreview = null;
     try {
         const intentRes = await fetch("/api/intent", {
             method: "POST",
@@ -1090,14 +1136,14 @@ async function submitPrompt(rawText, source = "text") {
         });
         const intentData = await intentRes.json();
         useVisualizer = Boolean(intentData?.visualizer);
+        instantPreview = intentData?.preview || null;
     } catch {
         useVisualizer = false;
     }
 
     if (useVisualizer) {
-        if (orb.isVisualizerActive()) exitVisualizerMode();
-        const pending = createPendingAssistantCard("Preparing holographic visualization...");
-        await handleVisualizerPrompt(message, pending);
+        const pending = createPendingAssistantCard("Projecting holographic simulation...");
+        await handleVisualizerPrompt(message, pending, instantPreview);
     } else {
         const pending = createPendingAssistantCard("Processing neural directive...");
         await executeBackendStreamPrompt(message, pending);
@@ -1220,6 +1266,15 @@ micBtn.addEventListener("click", () => {
 });
 
 vizExitBtn.addEventListener("click", () => exitVisualizerMode());
+
+if (vizArchetypeSelect) {
+    vizArchetypeSelect.addEventListener("change", () => {
+        if (!activeBlueprint) return;
+        activeBlueprint.archetype = vizArchetypeSelect.value;
+        orb.enterVisualizer(activeBlueprint);
+        orb.setVisualizerStage(activeStageIdx);
+    });
+}
 
 vizPrevBtn.addEventListener("click", () => {
     if (!activeBlueprint || activeStageIdx <= 0) return;
