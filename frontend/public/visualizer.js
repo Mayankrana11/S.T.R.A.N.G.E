@@ -241,6 +241,24 @@ export class HolographicVisualizer {
             case "mechanical_cycle":
                 this._renderMechanicalCycle(ctx, cx, cy, scale, zone, audioLevel);
                 break;
+            case "planetary_layers":
+                this._renderPlanetaryLayers(ctx, cx, cy, scale, zone, audioLevel);
+                break;
+            case "quantum_lattice":
+                this._renderQuantumLattice(ctx, cx, cy, scale, zone, audioLevel);
+                break;
+            case "circuit_architecture":
+                this._renderCircuitArchitecture(ctx, cx, cy, scale, zone, audioLevel);
+                break;
+            case "biological_organ":
+                this._renderBiologicalOrgan(ctx, cx, cy, scale, zone, audioLevel);
+                break;
+            case "optics_prism":
+                this._renderOpticsPrism(ctx, cx, cy, scale, zone, audioLevel);
+                break;
+            case "ecosystem_cycle":
+                this._renderEcosystemCycle(ctx, cx, cy, scale, zone, audioLevel);
+                break;
             default:
                 this._renderOrbitalSystem(ctx, cx, cy, scale, zone, audioLevel);
                 break;
@@ -917,6 +935,429 @@ export class HolographicVisualizer {
         ctx.arc(cx, cy, scale * 1.12, this.time * 0.3, this.time * 0.3 + Math.PI * 1.7);
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 9: PLANETARY LAYERS (Earth, Volcanoes, Tectonics, Atmosphere, Stars)
+    // ----------------------------------------------------------
+    _renderPlanetaryLayers(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const R = scale * (0.96 + audio * 0.03);
+        const layers = [
+            { r: 1.18, col: this.secondary, alpha: zone === "field" || zone === "outer" ? 0.42 : 0.16, dash: [6, 6] },
+            { r: 1.0, col: this.secondary, alpha: zone === "outer" ? 0.72 : 0.36, dash: null },
+            { r: 0.74, col: this.primary, alpha: zone === "flow" ? 0.75 : 0.42, dash: null },
+            { r: 0.46, col: this.accent, alpha: zone === "core" ? 0.9 : 0.55, dash: null }
+        ];
+
+        // Magnetic dipole field arcs around the planet/star
+        for (const side of [-1, 1]) {
+            for (let k = 1; k <= 2; k++) {
+                ctx.strokeStyle = rgba(this.secondary, (zone === "field" || zone === "poles" ? 0.5 : 0.2));
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.ellipse(cx + side * R * (0.45 + k * 0.28), cy, R * (0.45 + k * 0.25), R * (0.95 + k * 0.18), 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        // Concentric cutaway shells with rotating latitude lines
+        for (const l of layers) {
+            const rad = R * l.r;
+            if (l.dash) ctx.setLineDash(l.dash);
+            ctx.strokeStyle = rgba(l.col, l.alpha);
+            ctx.fillStyle = rgba(l.col, l.alpha * 0.12);
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        // Rotating meridian & mantle convection plumes
+        for (let i = 0; i < 6; i++) {
+            const a = this.time * 0.45 + (i * Math.PI) / 3;
+            const x1 = cx + Math.cos(a) * R * 0.46;
+            const y1 = cy + Math.sin(a) * R * 0.46;
+            const x2 = cx + Math.cos(a + 0.25) * R * 0.96;
+            const y2 = cy + Math.sin(a + 0.25) * R * 0.96;
+            ctx.strokeStyle = rgba(this.primary, 0.48);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+        }
+
+        // Glowing inner molten core
+        const coreGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, R * 0.42);
+        coreGrad.addColorStop(0, rgba(this.accent, 0.95));
+        coreGrad.addColorStop(0.55, rgba(this.primary, 0.5));
+        coreGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 10: QUANTUM LATTICE (Semiconductors, Qubits, Crystals, Superconductors)
+    // ----------------------------------------------------------
+    _renderQuantumLattice(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const gridN = 4;
+        const spacing = scale * 0.42;
+        const cosY = Math.cos(this.time * 0.55);
+        const sinY = Math.sin(this.time * 0.55);
+        const cosX = Math.cos(0.45);
+        const sinX = Math.sin(0.45);
+
+        const pts = [];
+        for (let ix = 0; ix < gridN; ix++) {
+            for (let iy = 0; iy < gridN; iy++) {
+                for (let iz = 0; iz < gridN; iz++) {
+                    const x0 = (ix - (gridN - 1) / 2) * spacing;
+                    const y0 = (iy - (gridN - 1) / 2) * spacing;
+                    const z0 = (iz - (gridN - 1) / 2) * spacing;
+                    const wave = Math.sin(this.time * 2.6 + ix * 0.9 + iy * 0.7 + iz * 0.8) * (7 + audio * 12);
+
+                    const x1 = x0 * cosY - z0 * sinY;
+                    const z1 = x0 * sinY + z0 * cosY;
+                    const y2 = (y0 + wave) * cosX - z1 * sinX;
+                    const z2 = (y0 + wave) * sinX + z1 * cosX;
+                    const persp = 480 / (480 - z2);
+                    pts.push({
+                        ix, iy, iz,
+                        sx: cx + x1 * persp,
+                        sy: cy + y2 * persp,
+                        z: z2,
+                        persp
+                    });
+                }
+            }
+        }
+
+        const idxOf = (x, y, z) => x * gridN * gridN + y * gridN + z;
+
+        // Lattice bonds
+        ctx.lineWidth = 1.0;
+        for (const p of pts) {
+            const neighbors = [
+                p.ix + 1 < gridN ? pts[idxOf(p.ix + 1, p.iy, p.iz)] : null,
+                p.iy + 1 < gridN ? pts[idxOf(p.ix, p.iy + 1, p.iz)] : null,
+                p.iz + 1 < gridN ? pts[idxOf(p.ix, p.iy, p.iz + 1)] : null
+            ];
+            for (const nb of neighbors) {
+                if (!nb) continue;
+                ctx.strokeStyle = rgba(this.primary, 0.24);
+                ctx.beginPath();
+                ctx.moveTo(p.sx, p.sy);
+                ctx.lineTo(nb.sx, nb.sy);
+                ctx.stroke();
+            }
+        }
+
+        // Lattice nodes + glowing hopping quantum electron packets
+        for (const p of pts) {
+            const excite = Math.max(0, Math.sin(this.time * 3.1 + p.ix * 1.3 - p.iz * 1.1));
+            const r = (2.6 + excite * 2.4) * p.persp;
+            ctx.fillStyle = rgba(excite > 0.72 ? this.accent : this.secondary, 0.45 + excite * 0.5);
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Quantum phase ring around lattice
+        ctx.strokeStyle = rgba(this.accent, zone === "field" ? 0.6 : 0.28);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, scale * 1.18, scale * 0.44, this.time * 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 11: CIRCUIT ARCHITECTURE (CPUs, GPUs, RAM, Transistors, OS)
+    // ----------------------------------------------------------
+    _renderCircuitArchitecture(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const dieR = scale * 0.72;
+        const left = cx - dieR;
+        const top = cy - dieR;
+
+        // Outer CPU/Microchip substrate frame
+        ctx.strokeStyle = rgba(this.primary, 0.65);
+        ctx.fillStyle = rgba(this.primary, 0.05);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(left, top, dieR * 2, dieR * 2, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // 4 Functional Blocks inside die (Control / ALU / Cache / Bus)
+        const pad = dieR * 0.14;
+        const blk = dieR - pad * 1.5;
+        const blocks = [
+            { x: left + pad, y: top + pad, col: this.primary, hl: zone === "core" },
+            { x: cx + pad * 0.5, y: top + pad, col: this.secondary, hl: zone === "flow" },
+            { x: left + pad, y: cy + pad * 0.5, col: this.secondary, hl: zone === "outer" },
+            { x: cx + pad * 0.5, y: cy + pad * 0.5, col: this.accent, hl: zone === "field" }
+        ];
+        for (const b of blocks) {
+            ctx.strokeStyle = rgba(b.col, b.hl ? 0.92 : 0.42);
+            ctx.fillStyle = rgba(b.col, b.hl ? 0.18 : 0.06);
+            ctx.lineWidth = b.hl ? 2 : 1.2;
+            ctx.beginPath();
+            ctx.roundRect(b.x, b.y, blk, blk, 8);
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        // Radiating PCB Bus Traces & Traveling Clock Signals
+        const pinsPerSide = 6;
+        for (let side = 0; side < 4; side++) {
+            for (let i = 0; i < pinsPerSide; i++) {
+                const frac = (i + 0.5) / pinsPerSide;
+                const offset = lerp(-dieR * 0.78, dieR * 0.78, frac);
+                const traceLen = scale * 0.55;
+                let x1, y1, x2, y2;
+                if (side === 0) { x1 = cx + offset; y1 = top; x2 = x1; y2 = top - traceLen; }
+                else if (side === 1) { x1 = cx + offset; y1 = top + dieR * 2; x2 = x1; y2 = y1 + traceLen; }
+                else if (side === 2) { x1 = left; y1 = cy + offset; x2 = left - traceLen; y2 = y1; }
+                else { x1 = left + dieR * 2; y1 = cy + offset; x2 = x1 + traceLen; y2 = y1; }
+
+                ctx.strokeStyle = rgba(this.primary, 0.28);
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+
+                // Traveling logic signal pulse
+                const prog = (this.time * 1.1 + i * 0.21 + side * 0.37) % 1;
+                const px = lerp(x1, x2, prog);
+                const py = lerp(y1, y2, prog);
+                ctx.fillStyle = rgba(this.accent, 0.9);
+                ctx.beginPath();
+                ctx.arc(px, py, 2.6 + audio * 1.8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 12: BIOLOGICAL ORGAN (Heart, Lungs, Brain, Circulation)
+    // ----------------------------------------------------------
+    _renderBiologicalOrgan(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        // Rhythmic heartbeat / respiratory expansion cycle
+        const beat = Math.pow(Math.max(0, Math.sin(this.time * 2.8)), 4) * 0.1 + audio * 0.08;
+        const R = scale * (0.68 + beat);
+
+        // Dual Organic Lobes / Chambers
+        for (const side of [-1, 1]) {
+            const lx = cx + side * R * 0.42;
+            const col = side < 0 ? this.primary : this.secondary;
+            const grad = ctx.createRadialGradient(lx, cy, 4, lx, cy, R * 0.85);
+            grad.addColorStop(0, rgba(col, 0.45));
+            grad.addColorStop(0.65, rgba(col, 0.16));
+            grad.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.ellipse(lx, cy, R * 0.62, R * 0.84, side * 0.18, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = rgba(col, 0.78);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(lx, cy, R * 0.62, R * 0.84, side * 0.18, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        // Branching Vascular / Neural Pathways & Traveling Flow Pulses
+        const branches = 8;
+        for (let i = 0; i < branches; i++) {
+            const a = (i / branches) * Math.PI * 2 - Math.PI / 2;
+            const rOut = scale * 1.18;
+            const mx = cx + Math.cos(a + 0.18) * scale * 0.65;
+            const my = cy + Math.sin(a + 0.18) * scale * 0.65;
+            const ex = cx + Math.cos(a) * rOut;
+            const ey = cy + Math.sin(a) * rOut;
+
+            ctx.strokeStyle = rgba(i % 2 === 0 ? this.primary : this.secondary, 0.42);
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.quadraticCurveTo(mx, my, ex, ey);
+            ctx.stroke();
+
+            const t = (this.time * 0.75 + i * 0.15) % 1;
+            const inv = 1 - t;
+            const px = inv * inv * cx + 2 * inv * t * mx + t * t * ex;
+            const py = inv * inv * cy + 2 * inv * t * my + t * t * ey;
+            ctx.fillStyle = rgba(this.accent, 0.95);
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 13: OPTICS & PRISM (Lenses, Eye, Cameras, Lasers, Rainbows)
+    // ----------------------------------------------------------
+    _renderOpticsPrism(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const prismH = scale * 0.92;
+        const topY = cy - prismH * 0.56;
+        const botY = cy + prismH * 0.52;
+        const halfBase = scale * 0.56;
+
+        // Incoming White/Accent Light Beam from Left
+        const inStartX = cx - scale * 1.38;
+        const inStartY = cy + scale * 0.16;
+        const hitX = cx - halfBase * 0.48;
+        const hitY = cy - scale * 0.02;
+
+        ctx.strokeStyle = rgba(this.accent, 0.92);
+        ctx.lineWidth = 4.2 + audio * 2.5;
+        ctx.beginPath();
+        ctx.moveTo(inStartX, inStartY);
+        ctx.lineTo(hitX, hitY);
+        ctx.stroke();
+
+        // Refracted Spectral Rainbow Rays Exiting to Right
+        const spectrum = [
+            [255, 70, 90],
+            [255, 165, 30],
+            [255, 235, 70],
+            [45, 235, 140],
+            [45, 200, 255],
+            [168, 95, 255]
+        ];
+        for (let i = 0; i < spectrum.length; i++) {
+            const frac = (i / (spectrum.length - 1)) - 0.5;
+            const exitX = cx + halfBase * (0.42 + frac * 0.16);
+            const exitY = cy - scale * 0.02 + frac * scale * 0.24;
+            const endX = cx + scale * 1.38;
+            const endY = cy + frac * scale * 1.05 + Math.sin(this.time * 2 + i) * 5;
+
+            ctx.strokeStyle = rgba(spectrum[i], 0.85);
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(hitX, hitY);
+            ctx.lineTo(exitX, exitY);
+            ctx.lineTo(endX, endY);
+            ctx.stroke();
+
+            // Traveling photon pulse
+            const p = (this.time * 0.95 + i * 0.12) % 1;
+            const px = lerp(exitX, endX, p);
+            const py = lerp(exitY, endY, p);
+            ctx.fillStyle = rgba(spectrum[i], 0.98);
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Translucent Holographic Triangular Prism
+        ctx.fillStyle = rgba(this.primary, 0.12);
+        ctx.strokeStyle = rgba(this.primary, zone === "core" ? 0.95 : 0.72);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, topY);
+        ctx.lineTo(cx + halfBase, botY);
+        ctx.lineTo(cx - halfBase, botY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // ARCHETYPE 14: ECOSYSTEM / CLOSED CYCLE (Water/Carbon Cycle, Economics, Processes)
+    // ----------------------------------------------------------
+    _renderEcosystemCycle(ctx, cx, cy, scale, zone, audio) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const R = scale * 0.88;
+        const nodes = 5;
+
+        // Outer circular equilibrium ring
+        ctx.strokeStyle = rgba(this.primary, 0.35);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Orbiting glowing energy tokens transferring between cycle nodes
+        for (let k = 0; k < 10; k++) {
+            const a = this.time * 0.85 + (k / 10) * Math.PI * 2;
+            const px = cx + Math.cos(a) * R;
+            const py = cy + Math.sin(a) * R;
+            ctx.fillStyle = rgba(k % 2 === 0 ? this.accent : this.secondary, 0.9);
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2 + audio * 1.8, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 5 Cycle State Nodes + Curved Inter-Node Arcs
+        for (let i = 0; i < nodes; i++) {
+            const a = -Math.PI / 2 + (i / nodes) * Math.PI * 2 + Math.sin(this.time * 0.4) * 0.05;
+            const nx = cx + Math.cos(a) * R;
+            const ny = cy + Math.sin(a) * R;
+            const pulse = 0.6 + 0.4 * Math.sin(this.time * 2.5 - i * 1.2);
+
+            const g = ctx.createRadialGradient(nx, ny, 2, nx, ny, 26);
+            g.addColorStop(0, rgba(this.accent, 0.75 * pulse));
+            g.addColorStop(0.5, rgba(this.primary, 0.3 * pulse));
+            g.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(nx, ny, 26, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = rgba(this.primary, 0.85);
+            ctx.fillStyle = "rgba(5, 16, 36, 0.9)";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(nx, ny, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Inner radial connection to central equilibrium core
+            ctx.strokeStyle = rgba(this.secondary, 0.26);
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(nx, ny);
+            ctx.stroke();
+        }
+
+        // Central System Equilibrium Core
+        const coreGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, scale * 0.34);
+        coreGrad.addColorStop(0, rgba(this.accent, 0.75));
+        coreGrad.addColorStop(0.55, rgba(this.secondary, 0.28));
+        coreGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, scale * 0.34, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
     }
 
