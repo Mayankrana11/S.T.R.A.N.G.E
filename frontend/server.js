@@ -12,7 +12,7 @@ import {
     warmupTts,
     pickAckPhrase
 } from "./tts.js";
-import { shouldUseVisualizer, generateVisualExplanation } from "./explainer.js";
+import { shouldUseVisualizer, buildInstantPreview, generateVisualExplanation } from "./explainer.js";
 
 dotenv.config({ path: FRONTEND_ENV_PATH, override: true });
 
@@ -164,11 +164,14 @@ app.post("/api/tts/config", (req, res) => {
     }
 });
 
-// Classify whether a prompt should trigger Holographic Visualizer Mode
+// Classify whether a prompt should trigger Holographic Visualizer Mode (+ 0ms instant preview!)
 app.post("/api/intent", (req, res) => {
     const { message } = req.body ?? {};
     const visualizer = shouldUseVisualizer(message);
-    res.json({ visualizer });
+    res.json({
+        visualizer,
+        preview: visualizer ? buildInstantPreview(message) : null
+    });
 });
 
 // Generate a generalized holographic visual simulation blueprint via Ollama
