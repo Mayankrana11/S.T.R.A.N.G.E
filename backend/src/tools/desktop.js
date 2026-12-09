@@ -54,7 +54,16 @@ export const APP_DESKTOP_PROFILES = {
         titleKeywords: ["spotify"],
         isElectronOrCef: true,
         uiHints:
-            "Spotify Desktop UI: Left sidebar lists 'Your Library' and playlists (such as 'songs'). Top bar has Home icon and Search bar (or press Ctrl+K to search). Inside a playlist view, the large bright green circular button with a triangle is the Play button, and the crossed-arrows icon next to the green Play button (or in the bottom playback bar) is the Shuffle button."
+            "Spotify Desktop UI: Left sidebar is 'Your Library'. Top bar has Search input. In Search Results, 'Top result' card is upper-left and 'Songs' rows are upper-right in the middle of the window — double-click a song row under 'Songs' (or click the green Play button on the Top result card) to play the requested song. NEVER click the bottom playback bar (bottom 100px) when asked to play a specific song because that resumes the previous song!"
+    },
+    apple_music: {
+        id: "apple_music",
+        name: "Apple Music",
+        processNames: ["AppleMusic"],
+        titleKeywords: ["apple music", "music"],
+        isElectronOrCef: false,
+        uiHints:
+            "Apple Music Windows UI: Top bar has playback controls (NEVER click top playback bar when asked to play a specific new song). Left sidebar has the 'Search' input box at the top-left (or press Ctrl+F). Main right pane shows 'Top Results' and 'Songs' — double-click the matching song row in the main content pane to play it."
     },
     steam: {
         id: "steam",
@@ -127,11 +136,11 @@ export const APP_DESKTOP_PROFILES = {
     whatsapp: {
         id: "whatsapp",
         name: "WhatsApp",
-        processNames: ["WhatsApp.Root", "WhatsApp", "ApplicationFrameHost"],
+        processNames: ["WhatsApp.Root", "WhatsApp"],
         titleKeywords: ["whatsapp"],
         isElectronOrCef: false,
         uiHints:
-            "WhatsApp Desktop (Microsoft Store) UI: Left pane has chat list and a search bar at the top ('Search or start a new chat'); far-left sidebar has Chats, Calls, Status, and Settings icons; right pane shows the active conversation with message history and the 'Type a message' input box at the bottom."
+            "WhatsApp Desktop (Microsoft Store) UI: Left pane has chat list and a search bar at the top ('Search or start a new chat', shortcut Ctrl+F); right pane shows the active conversation with message history and the 'Type a message' input box at the bottom."
     }
 };
 
@@ -2738,6 +2747,569 @@ function tryExtractCalculatorExpression(goalText) {
     return match[1].replace(/\s+/g, "") + "=";
 }
 
+function normalizeMatchTokens(str) {
+    return String(str || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((t) => t.length >= 2 && !["the", "and", "for", "song", "track", "music", "play", "open", "chat", "group", "with", "from", "into", "saying", "message", "spotify", "apple", "whatsapp"].includes(t));
+}
+
+function scoreTextMatch(candidateText, queryText) {
+    const c = String(candidateText || "").toLowerCase().trim();
+    const q = String(queryText || "").toLowerCase().trim();
+    if (!c || !q) return 0;
+    if (c === q) return 100;
+    if (c.includes(q)) return 85;
+    const qTokens = normalizeMatchTokens(q);
+    if (qTokens.length === 0) return 0;
+    let hits = 0;
+    for (const tok of qTokens) {
+        if (c.includes(tok)) hits++;
+    }
+    return Math.round((hits / qTokens.length) * 75);
+}
+
+function tryExtractMusicPlayQuery(goalText) {
+    if (!goalText || typeof goalText !== "string") return null;
+    const raw = goalText.trim();
+    if (!/\b(play|search|listen|put\s+on|queue)\b/i.test(raw)) return null;
+
+    // 1. Prefer explicitly quoted song/artist/playlist name (e.g. "Ransom", 'Mockingbird by Eminem')
+    const quoted = raw.match(/["']([^"']{2,90})["']/);
+    let query = "";
+    if (quoted) {
+        query = quoted[1].trim();
+        // Also capture trailing "by <artist>" if outside the quotes
+        const after = raw.slice(raw.indexOf(quoted[0]) + quoted[0].length);
+        const byArtist = after.match(/^\s+by\s+([a-zA-Z0-9\s.&'-]{2,40}?)(?:\s+(?:on|in|and|then|$)|[.,!?]|$)/i);
+        if (byArtist && !query.toLowerCase().includes(byArtist[1].trim().toLowerCase())) {
+            query = `${query} ${byArtist[1].trim()}`;
+        }
+    } else {
+        // 2. Extract natural phrase after "search for" / "play"
+        const m =
+            raw.match(/\b(?:search(?:\s+for|\s+up)?|find)\s+(?:the\s+)?(?:song|track|playlist|album)?\s*([^.,\n]+?)(?:\s+(?:and\s+play|then\s+play|on\s+spotify|on\s+apple\s+music|in\s+spotify|in\s+apple\s+music)|$)/i) ||
+            raw.match(/\bplay\s+(?:the\s+)?(?:song|track|playlist|album)?\s*([^.,\n]+?)(?:\s+(?:on\s+spotify|on\s+apple\s+music|in\s+spotify|in\s+apple\s+music|on\s+shuffle)|$)/i);
+        if (m) {
+            query = m[1].trim();
+        }
+    }
+
+    query = query
+        .replace(/\b(and\s+play(\s+it|\s+the\s+song)?|then\s+play(\s+it)?|on\s+spotify|on\s+apple\s+music|in\s+spotify|in\s+apple\s+music|the\s+song|it)\b/gi, " ")
+        .replace(/\bby\b/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    if (!query || query.length < 2) return null;
+    return {
+        query,
+        primaryTitle: (quoted ? quoted[1].trim() : query.split(/\s+/).slice(0, 3).join(" ")),
+        shuffle: /\bshuffle\b/i.test(raw)
+    };
+}
+
+function tryExtractWhatsAppGoal(goalText) {
+    if (!goalText || typeof goalText !== "string") return null;
+    const raw = goalText.trim();
+
+    let messageText = null;
+    const msgMatch =
+        raw.match(/(?:send(?:\s+the)?\s+message|saying|say|type(?:\s+the\s+message)?)\s*[:,-]?\s*["']([^"']+)["']/i) ||
+        raw.match(/(?:send(?:\s+the)?\s+message|saying)\s*[:,-]?\s*(.+)$/i);
+    if (msgMatch) {
+        messageText = msgMatch[1].trim().replace(/^["']|["']$/g, "");
+    }
+
+    let chatName = null;
+    const chatMatch =
+        raw.match(/(?:search\s+for|find|open(?:\s+the)?|chat\s+with|message\s+to|to(?:\s+my)?)\s+["']([^"']{1,60})["']/i) ||
+        raw.match(/(?:search\s+for|find|open(?:\s+the)?|chat\s+with|message\s+to|to(?:\s+my)?)\s+([a-zA-Z0-9\s._'-]{2,45}?)(?:\s+(?:chat|conversation|contact|in\s+whatsapp|on\s+whatsapp|and\s+send|saying|say|,|$))/i);
+    if (chatMatch) {
+        chatName = chatMatch[1]
+            .replace(/\b(the|my|chat|contact|conversation|in\s+whatsapp|on\s+whatsapp)\b/gi, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+
+    if (!chatName || chatName.length < 2) return null;
+    return { chatName, messageText };
+}
+
+async function runMusicSearchAndPlay({ appId, windowInfo, profile, goal, parsed, timings, opStart }) {
+    const stepsExecuted = [];
+    let visionModelUsed = null;
+    const isSpotify = appId === "spotify";
+
+    logDesktop(`CONTROL:${appId.toUpperCase()}`, `Fast deterministic+OCR/Vision playback for "${parsed.query}"`);
+
+    // Step 1: Navigate cleanly to Search Results for the requested track (ONLY ONCE — never loops!)
+    if (isSpotify) {
+        // Use Spotify URI handler to jump directly to Search Results inside the open Spotify window
+        const uri = `spotify:search:${encodeURIComponent(parsed.query)}`;
+        try {
+            const child = spawn("explorer.exe", [uri], {
+                detached: true,
+                stdio: "ignore",
+                windowsHide: true
+            });
+            child.unref();
+        } catch {
+            // Fallback below if URI fails
+        }
+        await sleep(1700);
+
+        const refocus = await ensureTargetWindow("spotify", {
+            waitTimeoutMs: 3500,
+            settleAfterFocusMs: 250,
+            timings
+        });
+        if (refocus?.success && refocus.window) {
+            windowInfo = refocus.window;
+        }
+        stepsExecuted.push({
+            step: 1,
+            action: "spotify_uri_search",
+            target: parsed.query,
+            method: "uri_navigation",
+            success: true,
+            outcome: `Navigated Spotify directly to search results for "${parsed.query}"`
+        });
+    } else {
+        // Apple Music: focus Search box in left sidebar via UIA/OCR or Ctrl+F, clear & search
+        const searchStepRes = await nativeBridge.send("execute_action_sequence", {
+            actions: [
+                { action: "key_press", key: "ctrl+f" },
+                { action: "wait", duration_ms: 180 },
+                { action: "type_text", text: parsed.query, clear_first: true, press_enter: true }
+            ],
+            expected_hwnd: windowInfo?.hwnd || 0,
+            expected_pid: windowInfo?.pid || 0,
+            stop_on_error: false,
+            stop_on_window_change: true,
+            inter_action_delay_ms: 90,
+            capture_state_after: false
+        });
+        mergeNativeTimings(timings, searchStepRes?.timings_ms, 0);
+        stepsExecuted.push({
+            step: 1,
+            action: "apple_music_search",
+            target: parsed.query,
+            method: "keyboard_search",
+            success: Boolean(searchStepRes?.success),
+            outcome: `Searched Apple Music for "${parsed.query}"`
+        });
+        await sleep(1800);
+    }
+
+    // Step 2: Inspect the Search Results area via Local OCR (~35ms) — STRICTLY EXCLUDING playback bars!
+    const rect = windowInfo?.rect || { x: 0, y: 0, width: 1280, height: 720 };
+    // Spotify playback bar is at the BOTTOM (~105px); Apple Music playback bar is at the TOP (~95px)
+    const contentMinX = Math.round(rect.x + rect.width * 0.2);
+    const contentMaxX = Math.round(rect.x + rect.width * 0.96);
+    const contentMinY = Math.round(rect.y + Math.max(115, rect.height * 0.16));
+    const contentMaxY = isSpotify
+        ? Math.round(rect.y + rect.height - 115)
+        : Math.round(rect.y + rect.height - 35);
+
+    const state = await getCompactScreenState(windowInfo, {
+        includeOcr: true,
+        maxElements: 60,
+        timings
+    });
+    if (state.active_window) windowInfo = state.active_window;
+
+    const ocrLines = state.ocr_lines || [];
+    let bestTarget = null;
+
+    // Look for "Songs" heading to prefer song rows right below it
+    const songsHeader = ocrLines.find(
+        (l) =>
+            /^songs$/i.test(String(l.text || "").trim()) &&
+            l.x >= contentMinX &&
+            l.y >= contentMinY &&
+            l.y <= contentMaxY
+    );
+
+    let bestScore = 0;
+    for (const line of ocrLines) {
+        if (line.x < contentMinX || line.x > contentMaxX || line.y < contentMinY || line.y > contentMaxY) {
+            continue;
+        }
+        const txt = String(line.text || "").trim();
+        if (!txt || /^(songs|top result|artists|albums|playlists|all|profiles|podcasts)$/i.test(txt)) {
+            continue;
+        }
+        let sc = scoreTextMatch(txt, parsed.primaryTitle);
+        if (sc < 45) sc = Math.max(sc, scoreTextMatch(txt, parsed.query));
+        if (sc < 45) continue;
+
+        // Strongly prefer rows inside the Songs list (right column in Spotify / below "Songs" header)
+        if (songsHeader && line.y > songsHeader.y + 10 && line.x >= songsHeader.x - 40) {
+            sc += 30;
+        } else if (isSpotify && line.x > rect.x + rect.width * 0.45 && line.y < rect.y + rect.height * 0.65) {
+            sc += 18;
+        }
+
+        if (sc > bestScore) {
+            bestScore = sc;
+            bestTarget = {
+                x: Math.round(line.x),
+                y: Math.round(line.y),
+                label: txt,
+                method: "local_ocr_song_row",
+                clickType: "double_click"
+            };
+        }
+    }
+
+    // Step 3: Vision Fallback (qwen2.5vl:3b) ONLY if Local OCR didn't find a strong song row match
+    if (!bestTarget) {
+        const visionPromptTarget = isSpotify
+            ? `First song row titled "${parsed.primaryTitle}" under the "Songs" heading (or the green Play button on the "Top result" card) in the middle search results area. NEVER select the bottom playback bar at the bottom of the screen and NEVER select the top search bar.`
+            : `First song row titled "${parsed.primaryTitle}" under "Top Results" or "Songs" in the main content area. NEVER select the top playback bar.`;
+        const vis = await tryResolveWithVision(
+            visionPromptTarget,
+            windowInfo,
+            profile,
+            `We already searched for "${parsed.query}". Pick ONLY the matching song result in the main content area (${contentMinX}..${contentMaxX}, ${contentMinY}..${contentMaxY}), NEVER the playback bar.`,
+            timings
+        );
+        if (vis.vision_model) visionModelUsed = vis.vision_model;
+        if (vis.found && vis.y >= contentMinY && vis.y <= contentMaxY && vis.x >= contentMinX) {
+            const isPlayBtn = /play\s*button|green\s*play|triangle/i.test(vis.label || "");
+            bestTarget = {
+                x: vis.x,
+                y: vis.y,
+                label: vis.label || parsed.primaryTitle,
+                method: "vision_song_row",
+                clickType: isPlayBtn ? "left_click" : "double_click"
+            };
+        }
+    }
+
+    if (!bestTarget) {
+        return {
+            success: false,
+            action: "desktop_control",
+            model: visionModelUsed || getMainModel(),
+            vision_model: visionModelUsed,
+            goal,
+            app_name: appId,
+            window_title: windowInfo?.title || profile?.name,
+            steps_executed: stepsExecuted,
+            total_steps: stepsExecuted.length,
+            error: `Searched for "${parsed.query}" in ${profile?.name || appId}, but could not locate a playable result row in the search results area.`,
+            timings_ms: finalizeTimingBucket(timings, opStart),
+            simulated: false
+        };
+    }
+
+    // Step 4: Double-click the song row (or click Top Result Play button) to start playback!
+    const playStart = Date.now();
+    const playRes = await nativeBridge.send("execute_action_sequence", {
+        actions: [
+            {
+                action: bestTarget.clickType,
+                x: bestTarget.x,
+                y: bestTarget.y,
+                prefer_uia: false
+            }
+        ],
+        expected_hwnd: windowInfo?.hwnd || 0,
+        expected_pid: windowInfo?.pid || 0,
+        stop_on_error: true,
+        stop_on_window_change: false,
+        inter_action_delay_ms: 80,
+        capture_state_after: true
+    });
+    mergeNativeTimings(timings, playRes?.timings_ms, Date.now() - playStart);
+
+    const playOk = Boolean(playRes?.success);
+    stepsExecuted.push({
+        step: 2,
+        action: bestTarget.clickType,
+        target: bestTarget.label,
+        x: bestTarget.x,
+        y: bestTarget.y,
+        method: bestTarget.method,
+        success: playOk,
+        outcome: playOk
+            ? `Started playing "${bestTarget.label}" at (${bestTarget.x}, ${bestTarget.y}) via ${bestTarget.method}`
+            : `Failed to click "${bestTarget.label}": ${playRes?.error || "unknown error"}`
+    });
+
+    return {
+        success: playOk,
+        action: "desktop_control",
+        model: visionModelUsed || getMainModel(),
+        vision_model: visionModelUsed,
+        goal,
+        app_name: appId,
+        window_title: playRes?.target_window?.title || windowInfo?.title || profile?.name,
+        target_window: playRes?.target_window || windowInfo,
+        status: playOk ? "completed" : "failed",
+        final_thought: playOk
+            ? `Searched "${parsed.query}" and started playing "${bestTarget.label}" in ${profile?.name || appId}.`
+            : `Could not start playback for "${parsed.query}".`,
+        steps_executed: stepsExecuted,
+        total_steps: stepsExecuted.length,
+        checkpoints: [],
+        timings_ms: finalizeTimingBucket(timings, opStart),
+        error: playOk ? undefined : (playRes?.error || "Playback click failed"),
+        simulated: false
+    };
+}
+
+async function runWhatsAppChatAndMessage({ windowInfo, profile, goal, parsed, timings, opStart }) {
+    const stepsExecuted = [];
+    let visionModelUsed = null;
+    const rect = windowInfo?.rect || { x: 0, y: 0, width: 1200, height: 800 };
+
+    logDesktop("CONTROL:WHATSAPP", `Fast deterministic+UIA/OCR WhatsApp workflow for chat="${parsed.chatName}"`);
+
+    // Step 1: Focus WhatsApp search box using Ctrl+F (native WhatsApp Desktop shortcut), clear & type chatName
+    const searchStart = Date.now();
+    const searchRes = await nativeBridge.send("execute_action_sequence", {
+        actions: [
+            { action: "key_press", key: "ctrl+f" },
+            { action: "wait", duration_ms: 180 },
+            { action: "type_text", text: parsed.chatName, clear_first: true, press_enter: false }
+        ],
+        expected_hwnd: windowInfo?.hwnd || 0,
+        expected_pid: windowInfo?.pid || 0,
+        stop_on_error: false,
+        stop_on_window_change: false,
+        inter_action_delay_ms: 85,
+        capture_state_after: false
+    });
+    mergeNativeTimings(timings, searchRes?.timings_ms, Date.now() - searchStart);
+    stepsExecuted.push({
+        step: 1,
+        action: "whatsapp_search_chat",
+        target: parsed.chatName,
+        method: "ctrl_f_search",
+        success: Boolean(searchRes?.success),
+        outcome: `Searched WhatsApp chats for "${parsed.chatName}"`
+    });
+
+    await sleep(850);
+
+    // Step 2: Locate the matching chat row strictly in the LEFT chat list BELOW the search input box
+    const leftMinX = Math.round(rect.x + 52);
+    const leftMaxX = Math.round(rect.x + Math.min(480, rect.width * 0.44));
+    const listMinY = Math.round(rect.y + 155);
+    const listMaxY = Math.round(rect.y + rect.height - 40);
+
+    const state = await getCompactScreenState(windowInfo, {
+        query: parsed.chatName,
+        includeOcr: true,
+        maxElements: 70,
+        timings
+    });
+    if (state.active_window) windowInfo = state.active_window;
+
+    let chatTarget = null;
+    let bestScore = 0;
+
+    // 2a. Try UIA elements in left chat list below search box
+    for (const el of state.uia_elements || []) {
+        if (el.x < leftMinX || el.x > leftMaxX || el.y < listMinY || el.y > listMaxY) continue;
+        if (/edit|textbox/i.test(el.role || "")) continue;
+        const sc = scoreTextMatch(`${el.name || ""} ${el.text || ""}`, parsed.chatName);
+        if (sc > bestScore && sc >= 50) {
+            bestScore = sc;
+            chatTarget = {
+                x: Math.round(el.x),
+                y: Math.round(el.y),
+                label: el.name || el.text || parsed.chatName,
+                method: "uia_chat_row"
+            };
+        }
+    }
+
+    // 2b. Try Local Windows OCR in left chat list below search box
+    if (!chatTarget) {
+        for (const line of state.ocr_lines || []) {
+            if (line.x < leftMinX || line.x > leftMaxX || line.y < listMinY || line.y > listMaxY) continue;
+            const sc = scoreTextMatch(line.text, parsed.chatName);
+            if (sc > bestScore && sc >= 50) {
+                bestScore = sc;
+                chatTarget = {
+                    x: Math.round(line.x),
+                    y: Math.round(line.y),
+                    label: line.text,
+                    method: "local_ocr_chat_row"
+                };
+            }
+        }
+    }
+
+    // 2c. Vision fallback constrained to left sidebar chat list
+    if (!chatTarget) {
+        const vis = await tryResolveWithVision(
+            `Chat item named "${parsed.chatName}" in the left sidebar chat list below the search box`,
+            windowInfo,
+            profile,
+            `Pick ONLY the chat row in the left sidebar below the search bar (x between ${leftMinX} and ${leftMaxX}, y below ${listMinY}).`,
+            timings
+        );
+        if (vis.vision_model) visionModelUsed = vis.vision_model;
+        if (vis.found && vis.x >= leftMinX && vis.x <= leftMaxX && vis.y >= listMinY) {
+            chatTarget = {
+                x: vis.x,
+                y: vis.y,
+                label: vis.label || parsed.chatName,
+                method: "vision_chat_row"
+            };
+        }
+    }
+
+    // Step 3: Click the matched chat row (or press Down + Enter as last resort if list is focused)
+    const openChatActions = chatTarget
+        ? [{ action: "left_click", x: chatTarget.x, y: chatTarget.y, prefer_uia: false }]
+        : [
+              { action: "key_press", key: "Down" },
+              { action: "wait", duration_ms: 120 },
+              { action: "key_press", key: "Enter" }
+          ];
+
+    const openChatStart = Date.now();
+    const openChatRes = await nativeBridge.send("execute_action_sequence", {
+        actions: openChatActions,
+        expected_hwnd: windowInfo?.hwnd || 0,
+        expected_pid: windowInfo?.pid || 0,
+        stop_on_error: true,
+        stop_on_window_change: false,
+        inter_action_delay_ms: 90,
+        capture_state_after: true
+    });
+    mergeNativeTimings(timings, openChatRes?.timings_ms, Date.now() - openChatStart);
+
+    const chatOpened = Boolean(openChatRes?.success);
+    stepsExecuted.push({
+        step: 2,
+        action: chatTarget ? "left_click" : "keyboard_select_chat",
+        target: chatTarget?.label || parsed.chatName,
+        x: chatTarget?.x ?? null,
+        y: chatTarget?.y ?? null,
+        method: chatTarget?.method || "keyboard_down_enter",
+        success: chatOpened,
+        outcome: chatOpened
+            ? `Opened WhatsApp chat "${chatTarget?.label || parsed.chatName}"`
+            : `Failed to open WhatsApp chat "${parsed.chatName}": ${openChatRes?.error || "unknown error"}`
+    });
+
+    if (!chatOpened || !parsed.messageText) {
+        return {
+            success: chatOpened,
+            action: "desktop_control",
+            model: visionModelUsed || getMainModel(),
+            vision_model: visionModelUsed,
+            goal,
+            app_name: "whatsapp",
+            window_title: windowInfo?.title || "WhatsApp",
+            status: chatOpened ? "completed" : "failed",
+            final_thought: chatOpened
+                ? `Opened the "${chatTarget?.label || parsed.chatName}" chat in WhatsApp.`
+                : `Could not open the "${parsed.chatName}" chat in WhatsApp.`,
+            steps_executed: stepsExecuted,
+            total_steps: stepsExecuted.length,
+            checkpoints: [],
+            timings_ms: finalizeTimingBucket(timings, opStart),
+            error: chatOpened ? undefined : (openChatRes?.error || "Failed to open chat"),
+            simulated: false
+        };
+    }
+
+    await sleep(500);
+
+    // Step 4: Locate and focus the "Type a message" composer box in the bottom-right pane, then type + Enter!
+    const postState = await getCompactScreenState(windowInfo, {
+        query: "Type a message",
+        includeOcr: true,
+        maxElements: 60,
+        timings
+    });
+    const curRect = postState.active_window?.rect || rect;
+    let composerCoords = null;
+
+    for (const el of postState.uia_elements || []) {
+        if (el.x > curRect.x + curRect.width * 0.35 && el.y > curRect.y + curRect.height * 0.78) {
+            if (/edit|textbox/i.test(el.role || "") || /type a message|message/i.test(el.name || "")) {
+                composerCoords = { x: Math.round(el.x), y: Math.round(el.y), method: "uia_composer" };
+                break;
+            }
+        }
+    }
+    if (!composerCoords) {
+        const ocrBox = (postState.ocr_lines || []).find(
+            (l) => /type a message/i.test(l.text || "") && l.x > curRect.x + curRect.width * 0.35
+        );
+        if (ocrBox) {
+            composerCoords = { x: Math.round(ocrBox.x), y: Math.round(ocrBox.y), method: "ocr_composer" };
+        }
+    }
+    if (!composerCoords) {
+        composerCoords = {
+            x: Math.round(curRect.x + curRect.width * 0.66),
+            y: Math.round(curRect.y + curRect.height - 46),
+            method: "layout_composer"
+        };
+    }
+
+    const sendStart = Date.now();
+    const sendRes = await nativeBridge.send("execute_action_sequence", {
+        actions: [
+            { action: "left_click", x: composerCoords.x, y: composerCoords.y, prefer_uia: false },
+            { action: "wait", duration_ms: 140 },
+            { action: "type_text", text: parsed.messageText, clear_first: false, press_enter: true }
+        ],
+        expected_hwnd: windowInfo?.hwnd || 0,
+        expected_pid: windowInfo?.pid || 0,
+        stop_on_error: true,
+        stop_on_window_change: false,
+        inter_action_delay_ms: 85,
+        capture_state_after: true
+    });
+    mergeNativeTimings(timings, sendRes?.timings_ms, Date.now() - sendStart);
+
+    const sentOk = Boolean(sendRes?.success);
+    stepsExecuted.push({
+        step: 3,
+        action: "send_whatsapp_message",
+        target: parsed.messageText,
+        x: composerCoords.x,
+        y: composerCoords.y,
+        method: composerCoords.method,
+        success: sentOk,
+        outcome: sentOk
+            ? `Typed and sent message in "${chatTarget?.label || parsed.chatName}"`
+            : `Failed to send message: ${sendRes?.error || "unknown error"}`
+    });
+
+    return {
+        success: sentOk,
+        action: "desktop_control",
+        model: visionModelUsed || getMainModel(),
+        vision_model: visionModelUsed,
+        goal,
+        app_name: "whatsapp",
+        window_title: windowInfo?.title || "WhatsApp",
+        status: sentOk ? "completed" : "failed",
+        final_thought: sentOk
+            ? `Opened "${chatTarget?.label || parsed.chatName}" in WhatsApp and sent the message.`
+            : `Opened chat, but failed to send the message.`,
+        steps_executed: stepsExecuted,
+        total_steps: stepsExecuted.length,
+        checkpoints: [],
+        timings_ms: finalizeTimingBucket(timings, opStart),
+        error: sentOk ? undefined : (sendRes?.error || "Message send failed"),
+        simulated: false
+    };
+}
+
 // --- Autonomous Multi-Step In-Application Desktop Controller (Batched Planning + Checkpoint Verification) ---
 // Plans a short sequence of actions per checkpoint and executes them in batch via C# execute_action_sequence
 // without requesting a new Qwen vision inference after every mouse movement, click, or keystroke.
@@ -2854,6 +3426,51 @@ export async function desktopControl(args = {}) {
                 }
             }
 
+            // Fast Path 2: Deterministic + OCR/Vision Spotify & Apple Music Search-and-Play
+            // (Never loops searching, never clicks the bottom/top playback bar!)
+            const isSpotify =
+                profile?.id === "spotify" ||
+                /spotify/i.test(windowInfo?.process_name || "") ||
+                /spotify/i.test(windowInfo?.title || "");
+            const isAppleMusic =
+                profile?.id === "apple_music" ||
+                /applemusic/i.test(windowInfo?.process_name || "") ||
+                /apple\s*music/i.test(windowInfo?.title || "");
+
+            if (isSpotify || isAppleMusic) {
+                const parsedMusic = tryExtractMusicPlayQuery(goal);
+                if (parsedMusic) {
+                    return await runMusicSearchAndPlay({
+                        appId: isSpotify ? "spotify" : "apple_music",
+                        windowInfo,
+                        profile,
+                        goal,
+                        parsed: parsedMusic,
+                        timings,
+                        opStart
+                    });
+                }
+            }
+
+            // Fast Path 3: Deterministic + UIA/OCR WhatsApp Chat Selection & Messaging
+            const isWhatsApp =
+                profile?.id === "whatsapp" ||
+                /whatsapp/i.test(windowInfo?.process_name || "") ||
+                /whatsapp/i.test(windowInfo?.title || "");
+            if (isWhatsApp) {
+                const parsedWa = tryExtractWhatsAppGoal(goal);
+                if (parsedWa) {
+                    return await runWhatsAppChatAndMessage({
+                        windowInfo,
+                        profile,
+                        goal,
+                        parsed: parsedWa,
+                        timings,
+                        opStart
+                    });
+                }
+            }
+
             await fs.promises.mkdir(SCREENSHOT_DIR, { recursive: true });
 
             const stepHistory = [];
@@ -2902,7 +3519,7 @@ export async function desktopControl(args = {}) {
                 // (Chrome/YouTube, WhatsApp, Spotify, Steam, Discord) OR when UIA is sparse OR after a transition/failure!
                 const isVisualApp =
                     isElectron ||
-                    ["chrome", "whatsapp", "spotify", "steam", "discord", "paint"].includes(profile?.id || "");
+                    ["chrome", "whatsapp", "spotify", "apple_music", "steam", "discord", "paint"].includes(profile?.id || "");
                 const needsVisualImage =
                     isVisualApp ||
                     cycle === 1 ||
