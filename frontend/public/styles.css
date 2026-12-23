@@ -236,14 +236,12 @@ html, body {
     color: #ffb3c1;
 }
 
-/* Native Voice Popover */
-.voice-popover {
+/* Native Voice & Mic Popovers */
+.voice-popover,
+.mic-popover {
     margin: 0;
     position: fixed;
-    top: 72px;
-    right: 20px;
-    inset-inline-start: auto;
-    width: min(340px, calc(100vw - 32px));
+    width: min(360px, calc(100vw - 32px));
     padding: 16px;
     border-radius: 16px;
     border: 1px solid var(--border-bright);
@@ -251,17 +249,68 @@ html, body {
     backdrop-filter: blur(18px);
     color: var(--text-primary);
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 32px rgba(0, 229, 255, 0.14);
+}
+
+.voice-popover {
+    top: 72px;
+    right: 20px;
+    inset-inline-start: auto;
     transform-origin: top right;
 }
 
-.voice-popover:is(:popover-open, .\:popover-open) {
+.mic-popover {
+    bottom: 92px;
+    left: 20px;
+    top: auto;
+    inset-block-start: auto;
+    transform-origin: bottom left;
+}
+
+.voice-popover:is(:popover-open, .\:popover-open),
+.mic-popover:is(:popover-open, .\:popover-open) {
     animation: popover-fade 160ms ease-out both;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .voice-popover:is(:popover-open, .\:popover-open) {
+    .voice-popover:is(:popover-open, .\:popover-open),
+    .mic-popover:is(:popover-open, .\:popover-open) {
         animation: popover-grow 260ms linear(0, 0.5 16%, 1.05 38%, 0.98 62%, 1) both, popover-fade 150ms ease-out both;
     }
+}
+
+.mic-meter-wrap {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(4, 12, 26, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.mic-meter-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+
+.mic-meter-track {
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(15, 30, 56, 0.9);
+    overflow: hidden;
+}
+
+.mic-meter-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--cyan), var(--emerald));
+    box-shadow: 0 0 12px rgba(0, 245, 160, 0.5);
+    transition: width 60ms linear;
 }
 
 @keyframes popover-grow {
@@ -1008,7 +1057,45 @@ html, body {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 24px rgba(0, 229, 255, 0.14);
 }
 
-/* Click-to-Talk Mic Button */
+/* Click-to-Talk Mic Button + Device Picker */
+.mic-control-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.mic-select-btn {
+    width: 26px;
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(8, 22, 46, 0.85);
+    color: var(--cyan-soft);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 150ms ease, color 150ms ease, background 150ms ease, box-shadow 150ms ease, scale 130ms ease;
+}
+
+.mic-select-btn:hover {
+    border-color: var(--cyan);
+    color: #ffffff;
+    background: rgba(0, 229, 255, 0.16);
+    box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+}
+
+.mic-select-btn:active {
+    scale: 0.94;
+}
+
+.mic-select-btn.attention {
+    border-color: var(--amber);
+    color: #ffd166;
+    box-shadow: 0 0 16px rgba(255, 174, 0, 0.45);
+}
+
 .mic-btn {
     position: relative;
     width: 48px;
@@ -1090,6 +1177,52 @@ html, body {
 
 #prompt-input::placeholder {
     color: var(--text-muted);
+}
+
+.viz-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(8, 22, 46, 0.8);
+    color: var(--cyan-soft);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease, scale 140ms ease;
+}
+
+.viz-mode-btn:hover {
+    border-color: var(--cyan);
+    color: #ffffff;
+    box-shadow: 0 0 16px rgba(0, 229, 255, 0.22);
+}
+
+.viz-mode-btn:active {
+    scale: 0.96;
+}
+
+.viz-mode-btn[aria-pressed="true"] {
+    border-color: var(--emerald);
+    background: linear-gradient(135deg, rgba(0, 245, 160, 0.24), rgba(0, 229, 255, 0.24));
+    color: #eafff7;
+    box-shadow: 0 0 20px rgba(0, 245, 160, 0.34);
+}
+
+.viz-fallback-note {
+    margin-top: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 174, 0, 0.35);
+    background: rgba(255, 174, 0, 0.08);
+    color: #ffd166;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
 }
 
 .send-btn {
