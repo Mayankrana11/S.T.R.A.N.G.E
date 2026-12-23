@@ -16,17 +16,19 @@ const PROGRAM_FILES_X86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files
 const LOCALAPPDATA = process.env.LOCALAPPDATA || "";
 
 function findChromiumAppBrowser() {
+    // Prefer Google Chrome first for reliable Web Speech API (webkitSpeechRecognition)
+    // on Windows; Microsoft Edge is kept as fallback.
     const candidates = [
-        path.join(PROGRAM_FILES_X86, "Microsoft", "Edge", "Application", "msedge.exe"),
-        path.join(PROGRAM_FILES, "Microsoft", "Edge", "Application", "msedge.exe"),
-        path.join(PROGRAM_FILES, "Google", "Chrome", "Application", "chrome.exe"),
-        path.join(PROGRAM_FILES_X86, "Google", "Chrome", "Application", "chrome.exe"),
-        path.join(LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe")
+        { exe: path.join(PROGRAM_FILES, "Google", "Chrome", "Application", "chrome.exe"), kind: "chrome" },
+        { exe: path.join(PROGRAM_FILES_X86, "Google", "Chrome", "Application", "chrome.exe"), kind: "chrome" },
+        { exe: path.join(LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"), kind: "chrome" },
+        { exe: path.join(PROGRAM_FILES_X86, "Microsoft", "Edge", "Application", "msedge.exe"), kind: "edge" },
+        { exe: path.join(PROGRAM_FILES, "Microsoft", "Edge", "Application", "msedge.exe"), kind: "edge" }
     ];
 
     for (const candidate of candidates) {
         try {
-            if (fs.existsSync(candidate)) return candidate;
+            if (fs.existsSync(candidate.exe)) return candidate;
         } catch {
             // ignore
         }
@@ -54,9 +56,12 @@ if (!ready) {
     process.exit(1);
 }
 
-const browserExe = findChromiumAppBrowser();
-if (browserExe) {
-    const profileDir = path.join(LOCALAPPDATA || __dirname, "STRANGE-Frontend-Profile");
+const browser = findChromiumAppBrowser();
+if (browser) {
+    const profileFolder = browser.kind === "chrome"
+        ? "STRANGE-Frontend-Chrome-Profile"
+        : "STRANGE-Frontend-Profile";
+    const profileDir = path.join(LOCALAPPDATA || __dirname, profileFolder);
     const args = [
         `--app=${TARGET_URL}`,
         "--window-size=1220,760",
@@ -66,13 +71,13 @@ if (browserExe) {
         "--no-default-browser-check"
     ];
 
-    const child = spawn(browserExe, args, {
+    const child = spawn(browser.exe, args, {
         detached: true,
         stdio: "ignore",
         windowsHide: false
     });
     child.unref();
-    console.log(`[STRANGE:WINDOW] Launched S.T.R.A.N.G.E. desktop window via ${path.basename(browserExe)}`);
+    console.log(`[STRANGE:WINDOW] Launched S.T.R.A.N.G.E. desktop window via ${path.basename(browser.exe)}`);
 } else {
     const child = spawn("cmd.exe", ["/c", "start", "", TARGET_URL], {
         detached: true,
