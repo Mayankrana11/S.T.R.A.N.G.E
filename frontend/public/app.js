@@ -48,6 +48,16 @@ const clearFeedBtn = document.getElementById("clear-feed-btn");
 const promptForm = document.getElementById("prompt-form");
 const promptInput = document.getElementById("prompt-input");
 const micBtn = document.getElementById("mic-btn");
+const micSelectBtn = document.getElementById("mic-select-btn");
+const micPopover = document.getElementById("mic-popover");
+const micDeviceSelect = document.getElementById("mic-device-select");
+const micRefreshBtn = document.getElementById("mic-refresh-btn");
+const micTestBtn = document.getElementById("mic-test-btn");
+const micMeterFill = document.getElementById("mic-meter-fill");
+const micMeterStatus = document.getElementById("mic-meter-status");
+const micStatusNote = document.getElementById("mic-status-note");
+const micActiveFooter = document.getElementById("mic-active-footer");
+const vizModeBtn = document.getElementById("viz-mode-btn");
 const sendBtn = document.getElementById("send-btn");
 
 const muteBtn = document.getElementById("mute-btn");
@@ -78,6 +88,7 @@ let isBusy = false;
 let isListening = false;
 let isSpeaking = false;
 let voiceMuted = false;
+let forceVisualizerMode = false;
 
 const commandHistory = [];
 let historyIdx = -1;
@@ -99,10 +110,21 @@ let speechAnimRaf = null;
 let ackPlaybackPromise = Promise.resolve();
 
 let speechRecognition = null;
-let micStream = null;
-let micAudioCtx = null;
+let speechMediaStream = null;
 let micAnimRaf = null;
+let voiceSessionId = 0;
+let speechPulseEnergy = 0.22;
 let latestTranscript = "";
+
+// Selected Microphone Input State (persisted in localStorage)
+const MIC_STORAGE_KEY = "strange.selectedMicId";
+const MIC_LABEL_STORAGE_KEY = "strange.selectedMicLabel";
+let selectedMicId = localStorage.getItem(MIC_STORAGE_KEY) || "default";
+let selectedMicLabel = localStorage.getItem(MIC_LABEL_STORAGE_KEY) || "System Default";
+let availableMics = [];
+let micTestStream = null;
+let micTestAudioCtx = null;
+let micTestRaf = null;
 
 // Visualizer Session State
 let activeBlueprint = null;
@@ -807,67 +829,250 @@ function finalizeVisualizerFeedCard(handles, data) {
 // CLICK-TO-TALK VOICE INPUT + MICROPHONE AUDIO REACTIVITY
 // ==========================================================
 
-function cleanupMicVisualizer() {
+// ==========================================================
+// MICROPHONE SELECTION & LIVE INPUT TESTER
+// ==========================================================
+
+function formatShortMicLabel(label) {
+    if (!label) return "System Default";
+    const clean = label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "").trim();
+    return clean.length > 34 ? `${clean.slice(0, 32)}...` : clean;
+}
+
+function updateMicFooterLabel() {
+    if (!micActiveFooter) return;
+    micActiveFooter.textContent = `Mic: ${formatShortMicLabel(selectedMicLabel)}`;
+    micActiveFooter.title = selectedMicLabel || "System Default Microphone";
+}
+
+function stopMicTest() {
+    if (micTestRaf) {
+        cancelAnimationFrame(micTestRaf);
+        micTestRaf = null;
+    }
+    if (micTestStream) {
+        micTestStream.getTracks().forEach((t) => t.stop());
+        micTestStream = null;
+    }
+    if (micTestAudioCtx) {
+        micTestAudioCtx.close().catch(() => {});
+        micTestAudioCtx = null;
+    }
+    if (micMeterFill) micMeterFill.style.width = "0%";
+    if (micMeterStatus) micMeterStatus.textContent = "Idle";
+    if (micTestBtn) micTestBtn.textContent = "Test Mic";
+}
+
+async function toggleMicTest() {
+    if (micTestStream) {
+        stopMicTest();
+        return;
+    }
+    if (isListening) stopVoiceCapture(false);
+    if (!navigator.mediaDevices?.getUserMedia) {
+        if (micStatusNote) micStatusNote.textContent = "Browser media API unavailable.";
+        return;
+    }
+
+    const constraints = selectedMicId && selectedMicId !== "default"
+        ? { audio: { deviceId: { exact: selectedMicId } } }
+        : { audio: true };
+
+    try {
+        if (micMeterStatus) micMeterStatus.textContent = "Opening...";
+        micTestStream = await navigator.mediaDevices.getUserMedia(constraints);
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        micTestAudioCtx = new AudioCtx();
+        const src = micTestAudioCtx.createMediaStreamSource(micTestStream);
+        const analyser = micTestAudioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.6;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        if (micTestBtn) micTestBtn.textContent = "Stop Test";
+        if (micStatusNote) micStatusNote.textContent = "Speak now to verify signal level.";
+
+        const loop = () => {
+            if (!micTestStream) return;
+            analyser.getByteTimeDomainData(data);
+            let peak = 0;
+            for (let i = 0; i < data.length; i++) {
+                const v = Math.abs(data[i] - 128) / 128;
+                if (v > peak) peak = v;
+            }
+            const pct = Math.min(100, Math.round(peak * 240));
+            if (micMeterFill) micMeterFill.style.width = `${pct}%`;
+            if (micMeterStatus) {
+                micMeterStatus.textContent = pct > 8 ? `Signal ${pct}%` : "Listening (quiet)";
+            }
+            micTestRaf = requestAnimationFrame(loop);
+        };
+        loop();
+    } catch (err) {
+        stopMicTest();
+        if (micStatusNote) {
+            micStatusNote.textContent = `Could not open mic: ${err.message || err.name}`;
+        }
+    }
+}
+
+async function syncWindowsDefaultMic(label) {
+    if (!label || /^system default/i.test(label)) return null;
+    try {
+        const res = await fetch("/api/audio/mic", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: label })
+        });
+        const data = await res.json().catch(() => ({}));
+        return data.success ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+async function refreshMicDevices(requestPermissionIfHidden = false) {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+        let devices = await navigator.mediaDevices.enumerateDevices();
+        let inputs = devices.filter((d) => d.kind === "audioinput");
+
+        // Request brief permission if labels are hidden so user sees real device names
+        const labelsHidden = inputs.length === 0 || inputs.every((d) => !d.label);
+        if (requestPermissionIfHidden && labelsHidden && navigator.mediaDevices.getUserMedia) {
+            try {
+                const tmp = await navigator.mediaDevices.getUserMedia({ audio: true });
+                tmp.getTracks().forEach((t) => t.stop());
+                devices = await navigator.mediaDevices.enumerateDevices();
+                inputs = devices.filter((d) => d.kind === "audioinput");
+            } catch (permErr) {
+                if (micStatusNote) {
+                    micStatusNote.textContent = `Allow microphone permission to list devices (${permErr.name}).`;
+                }
+            }
+        }
+
+        // Also fetch Windows Core Audio mic metadata (default/muted/volume)
+        let winMics = [];
+        try {
+            const winRes = await fetch("/api/audio/mics");
+            const winData = await winRes.json();
+            if (Array.isArray(winData?.devices)) winMics = winData.devices;
+        } catch {
+            // optional enrichment
+        }
+
+        availableMics = inputs;
+        if (!micDeviceSelect) return;
+        micDeviceSelect.innerHTML = "";
+
+        // Filter out Chromium's duplicate virtual "communications" alias if physical entries exist
+        const filteredInputs = inputs.filter((d) => d.deviceId !== "communications");
+        const listToRender = filteredInputs.length > 0 ? filteredInputs : inputs;
+
+        const hasExplicitDefault = listToRender.some((d) => d.deviceId === "default");
+        if (!hasExplicitDefault) {
+            const defOpt = document.createElement("option");
+            defOpt.value = "default";
+            defOpt.textContent = "System Default Microphone";
+            micDeviceSelect.appendChild(defOpt);
+        }
+
+        listToRender.forEach((dev, idx) => {
+            const opt = document.createElement("option");
+            opt.value = dev.deviceId || "default";
+            const rawLabel = dev.label || (dev.deviceId === "default" ? "System Default Microphone" : `Microphone ${idx + 1}`);
+            const cleanLower = rawLabel.replace(/^Default\s*-\s*/i, "").toLowerCase();
+            const winMatch = winMics.find((w) => {
+                const wn = (w.name || "").toLowerCase();
+                return wn && (cleanLower.includes(wn) || wn.includes(cleanLower));
+            });
+            const statusSuffix = winMatch?.isMuted ? " [MUTED]" : "";
+            opt.textContent = `${rawLabel}${statusSuffix}`;
+            opt.dataset.rawLabel = rawLabel;
+            micDeviceSelect.appendChild(opt);
+        });
+
+        // Keep saved selection if still connected; otherwise fall back to default
+        const match = listToRender.find((d) => d.deviceId === selectedMicId)
+            || (selectedMicLabel ? listToRender.find((d) => d.label && d.label === selectedMicLabel) : null);
+
+        if (match) {
+            selectedMicId = match.deviceId;
+            selectedMicLabel = match.label || selectedMicLabel;
+            micDeviceSelect.value = selectedMicId;
+        } else {
+            selectedMicId = "default";
+            const defaultDev = listToRender.find((d) => d.deviceId === "default");
+            selectedMicLabel = defaultDev?.label || "System Default";
+            micDeviceSelect.value = "default";
+        }
+
+        localStorage.setItem(MIC_STORAGE_KEY, selectedMicId);
+        localStorage.setItem(MIC_LABEL_STORAGE_KEY, selectedMicLabel);
+        updateMicFooterLabel();
+    } catch (err) {
+        if (micStatusNote) {
+            micStatusNote.textContent = `Could not enumerate mics: ${err.message}`;
+        }
+    }
+}
+
+function stopListeningOrbPulse() {
     if (micAnimRaf) {
         cancelAnimationFrame(micAnimRaf);
         micAnimRaf = null;
     }
-    if (micStream) {
-        micStream.getTracks().forEach((t) => t.stop());
-        micStream = null;
-    }
-    if (micAudioCtx) {
-        micAudioCtx.close().catch(() => {});
-        micAudioCtx = null;
-    }
+    speechPulseEnergy = 0.22;
     orb.setAudioMetrics(0);
 }
 
-async function startMicVisualizer() {
-    if (!navigator.mediaDevices?.getUserMedia) return;
-    try {
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        micAudioCtx = new AudioCtx();
-        const src = micAudioCtx.createMediaStreamSource(micStream);
-        const analyser = micAudioCtx.createAnalyser();
-        analyser.fftSize = 128;
-        analyser.smoothingTimeConstant = 0.7;
-        src.connect(analyser);
-        const bins = new Uint8Array(analyser.frequencyBinCount);
-
-        const pump = () => {
-            if (!isListening) return;
-            analyser.getByteFrequencyData(bins);
-            let sum = 0;
-            for (let i = 0; i < bins.length; i++) sum += bins[i];
-            const level = Math.min(1, (sum / (bins.length * 255)) * 2.8);
-            orb.setAudioMetrics(level, bins);
-            micAnimRaf = requestAnimationFrame(pump);
-        };
-        pump();
-    } catch {
-        // Non-fatal
+function stopSpeechMediaStream() {
+    if (speechMediaStream) {
+        speechMediaStream.getTracks().forEach((t) => t.stop());
+        speechMediaStream = null;
     }
+}
+
+function startListeningOrbPulse() {
+    stopListeningOrbPulse();
+    const tick = () => {
+        if (!isListening) return;
+        const t = performance.now() / 1000;
+        speechPulseEnergy = Math.max(0.22, speechPulseEnergy * 0.94);
+        const wave = 0.65 + 0.35 * Math.sin(t * 7.2) * Math.cos(t * 3.1);
+        orb.setAudioMetrics(Math.min(1, speechPulseEnergy * wave));
+        micAnimRaf = requestAnimationFrame(tick);
+    };
+    tick();
 }
 
 function stopVoiceCapture(submitIfCaptured = false) {
     const captured = latestTranscript.trim();
+    voiceSessionId++;
     isListening = false;
     micBtn.classList.remove("listening");
     micBtn.setAttribute("aria-pressed", "false");
-    cleanupMicVisualizer();
+    stopListeningOrbPulse();
 
     if (speechRecognition) {
+        const rec = speechRecognition;
+        speechRecognition = null;
         try {
-            speechRecognition.onend = null;
-            speechRecognition.stop();
+            rec.onresult = null;
+            rec.onerror = null;
+            rec.onend = null;
+            rec.onaudiostart = null;
+            rec.onsoundstart = null;
+            rec.onspeechstart = null;
+            rec.onsoundend = null;
+            rec.stop();
         } catch {
             // ignore
         }
-        speechRecognition = null;
     }
+    stopSpeechMediaStream();
 
     if (submitIfCaptured && captured) {
         latestTranscript = "";
@@ -878,26 +1083,65 @@ function stopVoiceCapture(submitIfCaptured = false) {
     }
 }
 
-function startVoiceCapture() {
+async function startVoiceCapture(retryWithoutTrack = false) {
     if (isBusy) return;
 
     if (isSpeaking) stopSpeaking(false);
+    stopMicTest();
+    micSelectBtn?.classList.remove("attention");
 
     const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognitionCtor) {
-        setOrbState("warning", "Voice recognition requires Microsoft Edge or Google Chrome.");
+        setOrbState("warning", "Voice recognition requires Google Chrome or Microsoft Edge.");
         setTimeout(() => !isBusy && setOrbState("idle", "Awaiting vocal or text command."), 3500);
         return;
     }
 
+    const sessionId = ++voiceSessionId;
     latestTranscript = "";
     isListening = true;
+    speechPulseEnergy = 0.28;
     micBtn.classList.add("listening");
     micBtn.setAttribute("aria-pressed", "true");
     if (!orb.isVisualizerActive()) {
-        setOrbState("listening", "Listening... speak your command, then pause or click mic.");
+        setOrbState("listening", `Listening via ${formatShortMicLabel(selectedMicLabel)}...`);
     }
-    startMicVisualizer();
+    startListeningOrbPulse();
+
+    // Only acquire a MediaStreamTrack when a specific non-default mic is selected and not retrying
+    let selectedTrack = null;
+    const useSpecificTrack = !retryWithoutTrack && selectedMicId && selectedMicId !== "default";
+    if (useSpecificTrack && navigator.mediaDevices?.getUserMedia) {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+            });
+            if (sessionId !== voiceSessionId || !isListening) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+            speechMediaStream = stream;
+            selectedTrack = stream.getAudioTracks()[0] || null;
+        } catch (err) {
+            if (sessionId !== voiceSessionId) return;
+            if (err.name === "OverconstrainedError" || err.name === "NotFoundError") {
+                selectedMicId = "default";
+                selectedMicLabel = "System Default";
+                localStorage.setItem(MIC_STORAGE_KEY, "default");
+                localStorage.setItem(MIC_LABEL_STORAGE_KEY, "System Default");
+                refreshMicDevices(false);
+            } else if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+                stopVoiceCapture(false);
+                setOrbState("warning", "Microphone permission denied. Please allow mic access for localhost.");
+                return;
+            }
+        }
+    }
+
+    if (sessionId !== voiceSessionId || !isListening) {
+        stopSpeechMediaStream();
+        return;
+    }
 
     const recognition = new SpeechRecognitionCtor();
     speechRecognition = recognition;
@@ -906,7 +1150,29 @@ function startVoiceCapture() {
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
+    recognition.onaudiostart = () => {
+        if (sessionId !== voiceSessionId) return;
+        speechPulseEnergy = 0.4;
+    };
+
+    recognition.onsoundstart = () => {
+        if (sessionId !== voiceSessionId) return;
+        speechPulseEnergy = 0.65;
+    };
+
+    recognition.onspeechstart = () => {
+        if (sessionId !== voiceSessionId) return;
+        speechPulseEnergy = 0.85;
+    };
+
+    recognition.onsoundend = () => {
+        if (sessionId !== voiceSessionId) return;
+        speechPulseEnergy = 0.25;
+    };
+
     recognition.onresult = (event) => {
+        if (sessionId !== voiceSessionId) return;
+        speechPulseEnergy = 0.92;
         let interim = "";
         let finalText = "";
         for (let i = 0; i < event.results.length; i++) {
@@ -923,12 +1189,33 @@ function startVoiceCapture() {
     };
 
     recognition.onerror = (event) => {
-        const msg =
-            event.error === "not-allowed"
-                ? "Microphone permission denied. Please allow mic access."
-                : event.error === "no-speech"
-                    ? "No speech detected. Click mic to try again."
-                    : `Voice input error: ${event.error}`;
+        if (sessionId !== voiceSessionId) return;
+
+        // If passing a MediaStreamTrack caused audio-capture contention, close the stream
+        // and automatically retry once using the switched Windows default microphone.
+        if (event.error === "audio-capture" && speechMediaStream && !retryWithoutTrack) {
+            stopVoiceCapture(false);
+            setTimeout(() => {
+                if (!isBusy && !isListening) {
+                    startVoiceCapture(true);
+                }
+            }, 140);
+            return;
+        }
+
+        let msg;
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+            msg = "Microphone permission denied. Please allow mic access for localhost.";
+        } else if (event.error === "audio-capture") {
+            msg = "Audio capture failed on this mic. Click the ^ button next to the mic to pick another microphone.";
+            micSelectBtn?.classList.add("attention");
+        } else if (event.error === "no-speech") {
+            msg = "No speech detected. Click mic to try again.";
+        } else if (event.error === "network") {
+            msg = "Speech recognition service unreachable. Check internet connection.";
+        } else {
+            msg = `Voice input error: ${event.error}`;
+        }
         stopVoiceCapture(false);
         if (!orb.isVisualizerActive()) {
             setOrbState("warning", msg);
@@ -936,18 +1223,30 @@ function startVoiceCapture() {
                 if (!isBusy && !isListening && !isSpeaking && !orb.isVisualizerActive()) {
                     setOrbState("idle", "Awaiting vocal or text command.");
                 }
-            }, 3200);
+            }, event.error === "audio-capture" ? 6500 : 3500);
         }
     };
 
     recognition.onend = () => {
+        if (sessionId !== voiceSessionId) return;
         if (isListening) {
             stopVoiceCapture(Boolean(latestTranscript.trim()));
         }
     };
 
     try {
-        recognition.start();
+        if (selectedTrack && selectedTrack.readyState === "live") {
+            try {
+                // Modern Chromium (135+): pass the exact chosen microphone track directly
+                recognition.start(selectedTrack);
+            } catch {
+                // Fallback for browsers that do not accept a MediaStreamTrack argument
+                stopSpeechMediaStream();
+                recognition.start();
+            }
+        } else {
+            recognition.start();
+        }
     } catch {
         stopVoiceCapture(false);
     }
@@ -983,9 +1282,12 @@ async function handleVisualizerPrompt(message, pendingCard, preview = null) {
         sendBtn.disabled = false;
         enterVisualizerMode(data.blueprint);
     } catch (err) {
-        // Fallback smoothly to normal backend chat if visualizer fails
+        // Fallback smoothly to normal backend chat if visualizer fails, while keeping a visible note
         exitVisualizerMode();
-        appendLiveStep(pendingCard.liveSteps, `! Visualizer unavailable (${err.message}); using standard response`, "fail");
+        const note = document.createElement("div");
+        note.className = "viz-fallback-note";
+        note.textContent = `Visualizer fallback (${err.message}) — switched to standard chat response.`;
+        pendingCard.card.appendChild(note);
         await executeBackendStreamPrompt(message, pendingCard, { skipAck: true });
     }
 }
@@ -1125,6 +1427,11 @@ async function submitPrompt(rawText, source = "text") {
 
     appendUserMessage(message, source);
 
+    const forcedViz = forceVisualizerMode;
+    if (forceVisualizerMode) {
+        setForceVisualizerMode(false);
+    }
+
     // Fast intent check: should this enter Holographic Visualizer Mode?
     let useVisualizer = false;
     let instantPreview = null;
@@ -1132,13 +1439,13 @@ async function submitPrompt(rawText, source = "text") {
         const intentRes = await fetch("/api/intent", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message })
+            body: JSON.stringify({ message, forceVisualizer: forcedViz })
         });
         const intentData = await intentRes.json();
         useVisualizer = Boolean(intentData?.visualizer);
         instantPreview = intentData?.preview || null;
     } catch {
-        useVisualizer = false;
+        useVisualizer = forcedViz;
     }
 
     if (useVisualizer) {
@@ -1256,6 +1563,81 @@ promptInput.addEventListener("keydown", (e) => {
         }
     }
 });
+
+function setForceVisualizerMode(enabled) {
+    forceVisualizerMode = Boolean(enabled);
+    if (vizModeBtn) {
+        vizModeBtn.setAttribute("aria-pressed", String(forceVisualizerMode));
+    }
+    promptInput.placeholder = forceVisualizerMode
+        ? "Teaching UI armed — enter any topic (e.g., neural networks, black holes)..."
+        : "Type a command, ask to teach/explain a topic, or click the mic...";
+}
+
+if (vizModeBtn) {
+    vizModeBtn.addEventListener("click", () => {
+        setForceVisualizerMode(!forceVisualizerMode);
+        promptInput.focus();
+    });
+}
+
+if (micDeviceSelect) {
+    micDeviceSelect.addEventListener("change", async () => {
+        const chosenId = micDeviceSelect.value || "default";
+        const chosenOpt = micDeviceSelect.selectedOptions?.[0];
+        const chosenLabel = chosenOpt?.dataset?.rawLabel || chosenOpt?.textContent || "System Default";
+        selectedMicId = chosenId;
+        selectedMicLabel = chosenLabel;
+        localStorage.setItem(MIC_STORAGE_KEY, selectedMicId);
+        localStorage.setItem(MIC_LABEL_STORAGE_KEY, selectedMicLabel);
+        micSelectBtn?.classList.remove("attention");
+        updateMicFooterLabel();
+        if (micStatusNote) {
+            micStatusNote.textContent = `Switching to ${formatShortMicLabel(selectedMicLabel)}...`;
+        }
+        const switched = await syncWindowsDefaultMic(chosenLabel);
+        if (micStatusNote) {
+            micStatusNote.textContent = switched
+                ? `Active mic: ${formatShortMicLabel(switched.name)} (unmuted & set)`
+                : `Selected: ${formatShortMicLabel(selectedMicLabel)}`;
+        }
+        if (micTestStream) {
+            stopMicTest();
+            toggleMicTest();
+        }
+    });
+}
+
+if (micRefreshBtn) {
+    micRefreshBtn.addEventListener("click", async () => {
+        if (micStatusNote) micStatusNote.textContent = "Scanning microphones...";
+        await refreshMicDevices(true);
+        if (micStatusNote) {
+            micStatusNote.textContent = `Found ${availableMics.length} audio input device(s).`;
+        }
+    });
+}
+
+if (micTestBtn) {
+    micTestBtn.addEventListener("click", () => toggleMicTest());
+}
+
+if (micPopover) {
+    micPopover.addEventListener("toggle", (e) => {
+        if (e.newState === "open") {
+            micSelectBtn?.classList.remove("attention");
+            refreshMicDevices(true);
+        } else {
+            stopMicTest();
+        }
+    });
+}
+
+if (navigator.mediaDevices?.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+        refreshMicDevices(false);
+    });
+}
 
 micBtn.addEventListener("click", () => {
     if (isListening) {
@@ -1397,7 +1779,7 @@ function appendSystemWelcome() {
             </div>
             <span>${createTimestamp()}</span>
         </div>
-        <div class="msg-body">Standing by, sir. Ask me to control apps, type, browse, or ask "how does X work" to launch Holographic Visualizer Mode.</div>
+        <div class="msg-body">Standing by, sir. Ask me to control apps, type, browse, or ask "teach me neural networks" / click TEACH UI to launch Holographic Visualizer Mode.</div>
     `;
     chatFeed.appendChild(card);
 }
@@ -1406,5 +1788,6 @@ function appendSystemWelcome() {
 appendSystemWelcome();
 refreshBackendStatus();
 loadTtsConfig();
+refreshMicDevices(false);
 setInterval(refreshBackendStatus, 8000);
 promptInput.focus();
