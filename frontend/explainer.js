@@ -56,21 +56,50 @@ function getOllamaRuntimeConfig() {
     return { host, model };
 }
 
+export function normalizeVisualizerTopic(rawMessage) {
+    return String(rawMessage || "")
+        .trim()
+        .replace(/^\/(viz|visualize|teach|explain|sim|simulate)\b[\s:,-]*/i, "")
+        .trim();
+}
+
 /**
  * Determines if a user prompt is a conceptual explanation / visualization request
  * rather than a desktop automation or system command.
  */
 export function shouldUseVisualizer(rawMessage) {
     const msg = String(rawMessage || "").trim();
-    if (!msg || msg.length < 6) return false;
+    if (!msg || msg.length < 4) return false;
 
-    // Never intercept explicit desktop, app, file, browser, or screen-inspection tasks
-    const desktopActionGuard = /\b(open|close|launch|quit|exit|kill|type|click|press|scroll|drag|screenshot|inspect|on\s+my\s+screen|on\s+screen|visible|window|sandbox|read\s+file|write\s+file|create\s+file|list\s+files|directory|folder|cpu\s+usage|ram\s+usage|memory\s+usage|running\s+processes|notepad|calculator|calc|spotify|apple\s*music|chrome|steam|discord|whatsapp|vscode|vs\s*code|visual\s+studio|paint|youtube|playlist|play\s+["']|search\s+for|go\s+to\s+http|navigate\s+to)\b/i;
+    // 1. Explicit slash commands or direct requests to open/use the teaching/visualizer UI
+    if (/^\/(viz|visualize|teach|explain|sim|simulate)\b/i.test(msg)) {
+        return true;
+    }
+    const explicitUiPattern = /\b(visualizer|holographic\s+(simulation|visualizer|mode|explanation)|teaching\s+(ui|mode|interface|view)|explain(ing|er)?\s+(ui|mode|interface|view)|visual\s+explanation|3d\s+simulation)\b/i;
+    if (explicitUiPattern.test(msg)) {
+        return true;
+    }
+
+    // 2. Ignore simple smalltalk, identity questions, time/date, or trivial arithmetic
+    const nonConceptGuard = /^(who\s+are\s+you|what\s+are\s+you|what\s+is\s+your\s+name|what'?s\s+your\s+name|what\s+time\s+is\s+it|what\s+is\s+the\s+(time|date|day)|what\s+is\s+[\d\s+\-*/().^]+)\??$/i;
+    if (nonConceptGuard.test(msg)) {
+        return false;
+    }
+
+    // 3. Never intercept explicit desktop, app, file, browser, or screen-inspection tasks
+    const desktopActionGuard = /\b(on\s+my\s+screen|on\s+screen|take\s+a?\s*screenshot|screenshot|sandbox|read\s+file|write\s+file|create\s+file|delete\s+file|list\s+files|cpu\s+usage|ram\s+usage|memory\s+usage|running\s+processes|notepad|calculator|calc\b|spotify|apple\s*music|steam|discord|whatsapp|vscode|vs\s*code|visual\s+studio|ms\s*paint|youtube|playlist|play\s+["']|search\s+(for|google|youtube|web)|go\s+to\s+http|navigate\s+to|https?:\/\/)\b/i;
     if (desktopActionGuard.test(msg)) {
         return false;
     }
 
-    const explainPattern = /\b(how\s+(do|does|did|can|are|is)\b.*\b(work|works|function|operate|form|happen|travel|run|generate|produce|create|bend|split|replicate|transmit|convert|flow|process|store|pump|breathe|see|learn|compute|fly|erupt|orbit)|explain(\s+to\s+me)?\b|visualize\b|simulate\b|simulation\s+of\b|show\s+me\s+how\b|teach\s+me\s+(about|how)\b|walk\s+me\s+through\b|what\s+happens\s+(inside|during|when)\b|how\s+does\s+a\b|how\s+do\s+\w+\s+work)\b/i;
+    // Imperative desktop commands at the start of the prompt (e.g. "open chrome", "type hello", "click save")
+    const imperativeDesktopGuard = /^(hey\s+strange[,!\s]+)?(please\s+|can\s+you\s+)?(open|close|launch|quit|exit|kill|type|click|double\s+click|right\s+click|press|scroll|drag|minimize|maximize|switch\s+to|focus|inspect|write\s+to|save\s+to|delete|remove|run)\b/i;
+    if (imperativeDesktopGuard.test(msg)) {
+        return false;
+    }
+
+    // 4. Broad conceptual teaching / explanation / visualization patterns
+    const explainPattern = /\b(explain(\s+to\s+me)?|explanation\s+of|teach(\s+me)?|visualize|simulate|simulation\s+of|illustrate|demonstrate|diagram\s+of|walk\s+me\s+through|guide\s+me\s+through|break\s+down|help\s+me\s+understand|tell\s+me\s+about|show\s+me(\s+how)?|what\s+happens\s+(inside|during|when)|what\s+(is|are)\s+(a|an|the)?\s*[a-z]{3,}|how\s+(do|does|did|can|are|is)?\s*[^?!.]{2,}\b(work|works|function|functions|operate|operates|form|forms|happen|happens|travel|run|generate|produce|create|bend|split|replicate|transmit|convert|flow|process|store|pump|breathe|see|learn|train|compute|fly|erupt|orbit)|how\s+does\s+(a|an|the)\b|working\s+of\b|architecture\s+of\b|mechanism\s+of\b)\b/i;
     return explainPattern.test(msg);
 }
 
@@ -119,11 +148,12 @@ export function inferArchetypeFromText(text) {
 }
 
 function extractCleanTopicTitle(userMessage) {
-    let s = String(userMessage || "")
+    let s = normalizeVisualizerTopic(userMessage)
         .replace(/^(hey|hi|ok|okay)\s+(strange|jarvis)[,!\s]*/i, "")
-        .replace(/^(can\s+you\s+|please\s+)?(explain(\s+to\s+me)?|visualize|simulate|show\s+me|teach\s+me(\s+about)?|walk\s+me\s+through)\s+/i, "")
-        .replace(/^how\s+(do|does|did|can|are|is)\s+/i, "")
-        .replace(/\b(work|works|function|operate)\??$/i, "")
+        .replace(/^(can\s+you\s+|please\s+)?(open|launch|show|use|start)\s+(the\s+)?(holographic\s+)?(visualizer|teaching\s+ui|explaining\s+ui|explainer|simulation)(\s+(for|of|about))?\s+/i, "")
+        .replace(/^(can\s+you\s+|please\s+)?(explain(\s+to\s+me)?|give\s+me\s+a\s+visual\s+explanation\s+of|visualize|simulate|illustrate|demonstrate|show\s+me(\s+how)?|teach(\s+me)?(\s+(about|how))?|tell\s+me\s+about|walk\s+me\s+through|guide\s+me\s+through|break\s+down|help\s+me\s+understand)\s+/i, "")
+        .replace(/^(what\s+(is|are)\s+(a|an|the)?\s*|how\s+(do|does|did|can|are|is)\s+)/i, "")
+        .replace(/\b(work|works|function|functions|operate|operates)\??$/i, "")
         .replace(/[?!.]+$/g, "")
         .trim();
     if (!s) s = "Holographic Simulation";
@@ -258,15 +288,7 @@ ecosystem_cycle (water/carbon cycle,photosynthesis,economics,evolution,cycles)
 
 Zones "z": core, outer, flow, field, or poles. Always return all 3 stages in "s".`;
 
-export async function generateVisualExplanation(userMessage) {
-    const cacheKey = String(userMessage || "").trim().toLowerCase();
-    if (blueprintCache.has(cacheKey)) {
-        return { ...blueprintCache.get(cacheKey), cached: true };
-    }
-
-    const { host, model } = getOllamaRuntimeConfig();
-    const started = Date.now();
-
+async function requestVisualizerJsonFromOllama(host, model, topicPrompt, temperature) {
     const response = await fetch(`${host}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -277,15 +299,16 @@ export async function generateVisualExplanation(userMessage) {
             stream: false,
             keep_alive: "15m",
             options: {
-                temperature: 0.3,
-                num_predict: 520
+                temperature,
+                repeat_penalty: 1.1,
+                num_predict: 900
             },
             messages: [
                 { role: "system", content: FAST_VISUALIZER_PROMPT },
-                { role: "user", content: userMessage }
+                { role: "user", content: topicPrompt }
             ]
         }),
-        signal: AbortSignal.timeout(30000)
+        signal: AbortSignal.timeout(45000)
     });
 
     if (!response.ok) {
@@ -294,7 +317,11 @@ export async function generateVisualExplanation(userMessage) {
     }
 
     const payload = await response.json();
-    const rawContent = payload?.message?.content || "";
+    const rawContent = String(payload?.message?.content || "")
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
     let parsed;
     try {
         parsed = JSON.parse(rawContent);
@@ -304,6 +331,45 @@ export async function generateVisualExplanation(userMessage) {
             throw new Error("Model did not return valid visualizer JSON");
         }
         parsed = JSON.parse(jsonMatch[0]);
+    }
+
+    return { payload, parsed };
+}
+
+export async function generateVisualExplanation(userMessage) {
+    const topicPrompt = normalizeVisualizerTopic(userMessage) || String(userMessage || "").trim();
+    const cacheKey = topicPrompt.toLowerCase();
+    if (blueprintCache.has(cacheKey)) {
+        return { ...blueprintCache.get(cacheKey), cached: true };
+    }
+
+    const { host, model } = getOllamaRuntimeConfig();
+    const started = Date.now();
+
+    let payload;
+    let parsed;
+    let lastErr = null;
+    for (const temp of [0.25, 0.1]) {
+        try {
+            const res = await requestVisualizerJsonFromOllama(host, model, topicPrompt, temp);
+            payload = res.payload;
+            parsed = res.parsed;
+            const rawStagesCheck = Array.isArray(parsed?.s)
+                ? parsed.s
+                : Array.isArray(parsed?.stages)
+                    ? parsed.stages
+                    : [];
+            if (rawStagesCheck.length > 0) {
+                lastErr = null;
+                break;
+            }
+            lastErr = new Error("Visualizer returned zero stages");
+        } catch (err) {
+            lastErr = err;
+        }
+    }
+    if (lastErr) {
+        throw lastErr;
     }
 
     const rawArch = String(parsed.arch || parsed.archetype || "").trim().toLowerCase();
