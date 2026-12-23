@@ -103,6 +103,40 @@
             </div>
         </div>
 
+        <!-- Microphone Input Selector Popover -->
+        <div id="mic-popover" popover class="mic-popover" role="dialog" aria-label="Microphone Input Selector">
+            <div class="popover-header">
+                <div>
+                    <h2>Microphone Input</h2>
+                    <p class="popover-sub">Choose which connected mic captures your voice</p>
+                </div>
+                <button type="button" class="popover-close" popovertarget="mic-popover" popovertargetaction="hide" aria-label="Close microphone settings">&times;</button>
+            </div>
+
+            <div class="popover-body">
+                <label class="field-label" for="mic-device-select">Active Microphone</label>
+                <select id="mic-device-select" class="hud-select">
+                    <option value="default">System Default Microphone</option>
+                </select>
+
+                <div class="mic-meter-wrap" aria-label="Live microphone input level">
+                    <div class="mic-meter-header">
+                        <span>INPUT SIGNAL</span>
+                        <span id="mic-meter-status">Idle</span>
+                    </div>
+                    <div class="mic-meter-track">
+                        <div id="mic-meter-fill" class="mic-meter-fill"></div>
+                    </div>
+                </div>
+
+                <div class="popover-actions">
+                    <button id="mic-test-btn" type="button" class="hud-btn secondary">Test Mic</button>
+                    <button id="mic-refresh-btn" type="button" class="hud-btn primary">Refresh Mics</button>
+                </div>
+                <p id="mic-status-note" class="tts-note" aria-live="polite"></p>
+            </div>
+        </div>
+
         <!-- Main Workspace -->
         <main id="hud-main" class="hud-main">
             <!-- Left: Holographic Neural Core / Visualizer Theater -->
@@ -198,33 +232,63 @@
         <!-- Bottom Command Dock -->
         <footer class="command-dock">
             <form id="prompt-form" class="command-bar" autocomplete="off">
-                <button
-                    id="mic-btn"
-                    type="button"
-                    class="mic-btn"
-                    aria-pressed="false"
-                    aria-label="Click to talk"
-                    title="Click to talk (Alt+V)"
-                >
-                    <span class="mic-ring" aria-hidden="true"></span>
-                    <svg class="mic-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                        <line x1="12" y1="19" x2="12" y2="23"></line>
-                        <line x1="8" y1="23" x2="16" y2="23"></line>
-                    </svg>
-                </button>
+                <div class="mic-control-group">
+                    <button
+                        id="mic-btn"
+                        type="button"
+                        class="mic-btn"
+                        aria-pressed="false"
+                        aria-label="Click to talk"
+                        title="Click to talk (Alt+V)"
+                    >
+                        <span class="mic-ring" aria-hidden="true"></span>
+                        <svg class="mic-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                            <line x1="12" y1="19" x2="12" y2="23"></line>
+                            <line x1="8" y1="23" x2="16" y2="23"></line>
+                        </svg>
+                    </button>
+                    <button
+                        id="mic-select-btn"
+                        type="button"
+                        class="mic-select-btn"
+                        popovertarget="mic-popover"
+                        aria-label="Select microphone input"
+                        title="Select microphone input"
+                    >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="6 15 12 9 18 15"></polyline>
+                        </svg>
+                    </button>
+                </div>
 
                 <div class="input-wrap">
                     <span class="prompt-prefix" aria-hidden="true">S.T.R.A.N.G.E&gt;</span>
                     <input
                         id="prompt-input"
                         type="text"
-                        placeholder="Type a command or click the microphone to speak..."
+                        placeholder="Type a command, ask to teach/explain a topic, or click the mic..."
                         aria-label="Command prompt input"
                         spellcheck="false"
                     />
                 </div>
+
+                <button
+                    id="viz-mode-btn"
+                    type="button"
+                    class="viz-mode-btn"
+                    aria-pressed="false"
+                    title="Force Holographic Teaching / Visualizer UI for your next message (or prefix with /teach)"
+                >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <line x1="12" y1="3" x2="12" y2="9"></line>
+                        <line x1="12" y1="15" x2="12" y2="21"></line>
+                    </svg>
+                    <span>TEACH UI</span>
+                </button>
 
                 <button id="send-btn" type="submit" class="send-btn" aria-label="Send command">
                     <span>EXECUTE</span>
@@ -236,7 +300,7 @@
             </form>
             <div class="dock-hints">
                 <span>Click Mic or press <kbd>Alt</kbd>+<kbd>V</kbd> to talk</span>
-                <span><kbd>Enter</kbd> Execute · <kbd>&uarr;</kbd><kbd>&darr;</kbd> Command History</span>
+                <span id="mic-active-footer">Mic: System Default</span>
                 <span id="tts-active-footer">Voice: Loading...</span>
             </div>
         </footer>
