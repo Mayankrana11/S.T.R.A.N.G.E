@@ -13,6 +13,7 @@ import {
     pickAckPhrase
 } from "./tts.js";
 import { shouldUseVisualizer, buildInstantPreview, generateVisualExplanation } from "./explainer.js";
+import { listWindowsMicrophones, setWindowsDefaultMicrophone } from "./audio-devices.js";
 
 dotenv.config({ path: FRONTEND_ENV_PATH, override: true });
 
@@ -164,10 +165,35 @@ app.post("/api/tts/config", (req, res) => {
     }
 });
 
+// List connected Windows microphones (active capture devices)
+app.get("/api/audio/mics", async (req, res) => {
+    try {
+        const devices = await listWindowsMicrophones();
+        res.json({ success: true, devices });
+    } catch (error) {
+        res.status(500).json({ success: false, devices: [], error: error.message });
+    }
+});
+
+// Switch Windows default recording device & unmute so Web Speech API uses the selected mic
+app.post("/api/audio/mic", async (req, res) => {
+    try {
+        const { id, name } = req.body ?? {};
+        const target = id || name;
+        if (!target || typeof target !== "string") {
+            return res.status(400).json({ success: false, error: "Microphone id or name is required" });
+        }
+        const switched = await setWindowsDefaultMicrophone(target);
+        res.json({ success: true, ...switched });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
 // Classify whether a prompt should trigger Holographic Visualizer Mode (+ 0ms instant preview!)
 app.post("/api/intent", (req, res) => {
-    const { message } = req.body ?? {};
-    const visualizer = shouldUseVisualizer(message);
+    const { message, forceVisualizer } = req.body ?? {};
+    const visualizer = Boolean(forceVisualizer) || shouldUseVisualizer(message);
     res.json({
         visualizer,
         preview: visualizer ? buildInstantPreview(message) : null
